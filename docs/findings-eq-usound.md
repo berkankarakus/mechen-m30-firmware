@@ -463,10 +463,23 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `0x78c/0x78d`, inside the resident segment. The word at `0x78c` is
   `0x48594869`, `0x48594899`, or `0x48594911`; all three values point
   into the varying bank. This rules out release-specific changes to the
-  observed install/callback bank in this corpus. The varying bank and its
-  resident pointer still need analysis; no fixed-ROM consumer dispatch is
-  established. Reproduce with
+  observed install/callback bank in this corpus. The pointer target is
+  examined below; its caller and the rest of the varying bank remain open.
+  No fixed-ROM consumer dispatch is established. Reproduce with
   `python3 tools/emu/usound_ap_corpus_probe.py
+  /path/to/dated-extracted-root`.
+- Ghidra `LoadAP.java` + `DumpAt.java` resolves that resident word's odd
+  MIPS16 pointer to entry `0x48594868` (2022), `0x48594910`
+  (2024-02-28), or `0x48594898` (2024-04-24 and 2025-06-26).
+  Decompiling the four distinct AP variants and expressing in-bank addresses
+  relative to each entry yields identical function bodies (SHA-256
+  `2fc78744ad19890b3a00bd44cc421eea31c648d81ff56ac381f37cf62d886c6a`).
+  The function switches on the low 16 bits of an input word, handling
+  `0x82/0x84/0x90/0x91/0xb0/0xb1/0xc0/0xc1`; some branches call other
+  bank functions or indirect resident pointers. This identifies a stable
+  event-handler body at the pointer target. It does not show who invokes that
+  pointer or whether any branch transfers PCM to the ring consumer. Reproduce
+  with `python3 tools/ghidra/run_usound_ap_resident_pointer_probe.py
   /path/to/dated-extracted-root`.
 - V SDK has no usound. APP_ID_UDISK=0x12 in SDK (case_type.h:55); config_main.c:80-95 MSG_USB_STICK -> gui_usbconnect -> create APP_ID_UDISK (online_device==0) else MTP.
 - V manager.ap name table 12-B entries at 0x2634: music0 browser1 record2 radio3 setting4 user1 user2 linein7 manager8 mainmenu9 playlist10 config11 udisk12 mengine13 fmengine14 alarm15 mtp16 upgrade17 usound18 (0x270c). manager FUN_7f0d6200 (manager_community.c:231) accepts app ids <0x13. H: id==index, so usound=0x12, udisk=0xc, mtp=0x10 (consistent with config values below).
