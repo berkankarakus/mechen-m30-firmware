@@ -458,11 +458,14 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   whole-file variants with the same 14-bank layout. Thirteen mapped banks
   are byte-identical across every image, including the `0x40094c00` bank
   containing the driver-install path and both `FUN_40054de0` callback
-  slots. Only the mapped `0x48594600` bank varies; outside that
-  bank, differences from the 2025-06-26 reference occur only at file
-  offsets `0x78c/0x78d`. This rules out release-specific changes to the
-  observed install/callback bank in this corpus. It does not resolve the
-  changed bank or a fixed-ROM consumer dispatch. Reproduce with
+  slots. The mapped `0x48594600` bank has four distinct payloads. Outside
+  that bank, the only differences from the 2025-06-26 reference are at
+  `0x78c/0x78d`, inside the resident segment. The word at `0x78c` is
+  `0x48594869`, `0x48594899`, or `0x48594911`; all three values point
+  into the varying bank. This rules out release-specific changes to the
+  observed install/callback bank in this corpus. The varying bank and its
+  resident pointer still need analysis; no fixed-ROM consumer dispatch is
+  established. Reproduce with
   `python3 tools/emu/usound_ap_corpus_probe.py
   /path/to/dated-extracted-root`.
 - V SDK has no usound. APP_ID_UDISK=0x12 in SDK (case_type.h:55); config_main.c:80-95 MSG_USB_STICK -> gui_usbconnect -> create APP_ID_UDISK (online_device==0) else MTP.
