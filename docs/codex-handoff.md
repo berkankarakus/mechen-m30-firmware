@@ -76,6 +76,10 @@ kapsamı [`qemu-coverage.md`](qemu-coverage.md) içinde tutulur.
   çalıştırdı; slot 9'daki sentetik `j 0xbfc34074` bridge'i gerçek xsys girişine
   aktardı. Beş frame sözcüğü ve çevre canary'leri 24Kf/34Kf'de doğrulandı.
   Gerçek ROM handoff'u veya boot sırası kanıtlanmış değil.
+  Sonraki birleşik koşuda `ker_init` kurucusu slot 9'u aynı QEMU oturumunda
+  oluşturdu; gerçek vector ve xsys girişi bu slot üzerinden yürüdü.
+  Constructor table-base yönlendirmeleri ve ROM köprüsü sentetik kaldı;
+  24Kf/34Kf'de bütün slot ve frame kontrolleri geçti.
   Callback bir diagnostic-format/emission helper adayı, çıkış hedefi bilinmiyor.
   Yerel tarihli firmware kopyalarında `ker_xsys.bin` byte-identical;
   raw literal taraması iki fonksiyonun doğrudan entry pointer'ını göstermedi.

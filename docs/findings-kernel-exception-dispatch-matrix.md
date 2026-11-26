@@ -147,6 +147,32 @@ checkpoint are synthetic, and the firmware's actual handler-to-entry
 relationship, constructor invocation, complete device boot, and ATJ2127
 hardware behavior remain unknown.
 
+## Malta QEMU constructor-to-entry composition
+
+The constructor/vector probe also accepts `--xsys`. In one Malta run it
+executes hash-pinned `ker_init.bin` constructor `0xbfc32bc8` and its real
+MIPS16 table setter, then checks slots 0–13 and unchanged sentinels at 14
+and 31. A real `break 0` executes the extracted `kernel.drv` vector, which
+selects the slot-9 value produced by that constructor. An explicit synthetic
+bridge at the selected `0xbfc06f18` transfers to the unmodified, hash-pinned
+`ker_xsys.bin` entry `0xbfc34074`. The vector's three frame writes, the
+entry's two frame writes, and both adjacent guards pass on QEMU 24Kf and
+34Kf. Run it with:
+
+```sh
+python3 tools/emu/run_malta_constructor_vector_probe.py \
+  /path/to/hash-matching/kernel.drv \
+  /path/to/hash-matching/ker_init.bin \
+  --xsys /path/to/hash-matching/ker_xsys.bin
+```
+
+The harness calls the constructor itself. Two audited table-pointer bases
+are redirected into RAM; the constructor's `0xbfc32c5c` continuation is
+replaced with a jump to the checker. The fixed-ROM slot-9 bridge and
+`0xbfc06d6c` checkpoint are synthetic. This confirms the extracted
+constructor, vector, and entry are compatible in one run; it does not recover
+the missing ROM handler-to-entry edge or device boot order.
+
 ## Extracted five-word exception-frame consumer
 
 The hash-pinned `ker_xsys.bin` also contains MIPS16 function

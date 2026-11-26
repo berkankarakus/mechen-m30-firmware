@@ -113,6 +113,21 @@ probe_compare_slot:
     bne     $t1, $t4, probe_fail
     nop
 
+    # Seed the five-word exception frame and adjacent guards. The vector
+    # writes the first three words; the optional xsys path writes the last two.
+    lui     $t0, 0x8001
+    ori     $t0, $t0, 0x3dc8
+    sw      $t1, 0($t0)        # leading guard, t1 is 0xcccccccc
+    addiu   $t0, $t0, 4
+    addiu   $t2, $zero, 5
+probe_seed_frame:
+    sw      $t1, 0($t0)
+    addiu   $t0, $t0, 4
+    addiu   $t2, $t2, -1
+    bnez    $t2, probe_seed_frame
+    nop
+    sw      $t1, 0($t0)        # trailing guard at 0x13de0
+
     lui     $ra, 0x1234
     ori     $ra, $ra, 0x5678
 .globl probe_break
@@ -154,6 +169,36 @@ probe_pass:
     j       probe_halt
     nop
 
+.globl probe_xsys_pass
+probe_xsys_pass:
+    # The real xsys entry reached the synthetic 0xbfc06d6c checkpoint.
+    lui     $t0, 0x8001
+    ori     $t0, $t0, 0x3dd8
+    lw      $t1, 0($t0)
+    lui     $t2, %hi(probe_break)
+    addiu   $t2, $t2, %lo(probe_break)
+    bne     $t1, $t2, probe_fail
+    nop
+    lw      $t1, 4($t0)
+    lui     $t2, 0x1234
+    ori     $t2, $t2, 0x5678
+    bne     $t1, $t2, probe_fail
+    nop
+    lui     $t0, 0x8001
+    ori     $t0, $t0, 0x3dc8
+    lui     $t2, 0xcccc
+    ori     $t2, $t2, 0xcccc
+    lw      $t1, 0($t0)
+    bne     $t1, $t2, probe_fail
+    nop
+    lui     $t0, 0x8001
+    ori     $t0, $t0, 0x3de0
+    lw      $t1, 0($t0)
+    bne     $t1, $t2, probe_fail
+    nop
+    j       probe_pass
+    nop
+
 probe_halt:
     j       probe_halt
     nop
@@ -162,6 +207,12 @@ probe_halt:
 .globl handler_stub
 handler_stub:
     j       probe_pass
+    nop
+
+.section .checkpoint, "ax", @progbits
+.globl xsys_checkpoint_stub
+xsys_checkpoint_stub:
+    j       probe_xsys_pass
     nop
 
 .section .mips16, "ax", @progbits

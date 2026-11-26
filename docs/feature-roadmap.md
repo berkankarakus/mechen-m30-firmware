@@ -25,6 +25,9 @@ prologue’u Malta 24Kf/34Kf’de sentetik CP0 EPC ve TLB eşlemesiyle yürütü
 Ardından gerçek QEMU `break 0` → `kernel.drv` vector → slot 9 (`0xbfc06f18`)
 → sentetik doğrudan-jump bridge → gerçek xsys entry birleşimi çalıştı; beş frame
 sözcüğü doğrulandı. Gerçek ROM handoff'u ve `FUN_bfc344f4` çağrı bağı hâlâ açık.
+Kurucunun slot 9'u gerçekten yazdığı daha kapsamlı QEMU koşusu da 24Kf/34Kf'de
+geçti: gerçek kurucu → gerçek vector → sentetik ROM köprüsü → gerçek xsys entry.
+Bu koşu da eksik ROM çağrı bağını veya cihaz açılış sırasını kanıtlamıyor.
 
 ## Dinamik inceleme havuzu
 
