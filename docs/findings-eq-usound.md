@@ -454,6 +454,17 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `0x40095038`. This proves an application-side conditional driver-install
   path. It does not identify the helper's full ABI and does not yet prove
   that PCM samples are handed to the driver.
+- A hash-pinned comparison of nine dated `usound.ap` images found four
+  whole-file variants with the same 14-bank layout. Thirteen mapped banks
+  are byte-identical across every image, including the `0x40094c00` bank
+  containing the driver-install path and both `FUN_40054de0` callback
+  slots. Only the mapped `0x48594600` bank varies; outside that
+  bank, differences from the 2025-06-26 reference occur only at file
+  offsets `0x78c/0x78d`. This rules out release-specific changes to the
+  observed install/callback bank in this corpus. It does not resolve the
+  changed bank or a fixed-ROM consumer dispatch. Reproduce with
+  `python3 tools/emu/usound_ap_corpus_probe.py
+  /path/to/dated-extracted-root`.
 - V SDK has no usound. APP_ID_UDISK=0x12 in SDK (case_type.h:55); config_main.c:80-95 MSG_USB_STICK -> gui_usbconnect -> create APP_ID_UDISK (online_device==0) else MTP.
 - V manager.ap name table 12-B entries at 0x2634: music0 browser1 record2 radio3 setting4 user1 user2 linein7 manager8 mainmenu9 playlist10 config11 udisk12 mengine13 fmengine14 alarm15 mtp16 upgrade17 usound18 (0x270c). manager FUN_7f0d6200 (manager_community.c:231) accepts app ids <0x13. H: id==index, so usound=0x12, udisk=0xc, mtp=0x10 (consistent with config values below).
 - V config.ap FUN_40054c00 (config_community.c:55-98), msg 0x90 case: if (*0x9fc155d4==1) data0=0x12 (usound); else if (byte(*0x9fc15654+0xf)==0) data0=0xc (udisk); else 0x10 (mtp); then sends msg 0x201 {data0,param 1}. Pool at file 0x14b4 (addr = file+0x40053800).
