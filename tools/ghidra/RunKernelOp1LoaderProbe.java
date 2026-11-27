@@ -276,6 +276,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                         "BSS range was not nonzero before the synthetic fill");
                     require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
                         "BSS end canary was not intact before the synthetic fill");
+                    // Synthetic fill obeys the checked length; the canary only checks this harness boundary.
                     put(emulator, space, x0, new byte[(int)x2]);
                     clearedBss = true;
                     effect = String.format("bss-clear:synthetic,dst=%08x,len=%x",x0,x2);
@@ -327,7 +328,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
             require(Arrays.equals(bss, new byte[expectedBssLength]),
                 "BSS bytes were not cleared by synthetic fill");
             require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
-                "BSS fill crossed its end canary");
+                "synthetic fill crossed the probe boundary canary");
             require(word(thread, space, SLOT_TABLE + SLOT*12L + 8, language) == 0x12000L,
                 "op1 loader did not store the synthetic file offset in the slot table");
             require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == headerWord,
@@ -339,6 +340,10 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                 "failed validation changed the seeded BSS range");
             require(word(thread, space, FLAG_WORD, language) == 0xa5a55a5aL,
                 "failed validation changed the global flag word");
+            require(word(thread, space, SLOT_TABLE + SLOT*12L + 8, language) == 0,
+                "failed validation changed the op1 slot offset");
+            require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == 0,
+                "failed validation changed the op1 secondary table entry");
         }
 
         for (String call : calls) println("KERNEL OP1 LOADER EDGE " + call);
