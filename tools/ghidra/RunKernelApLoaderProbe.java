@@ -28,6 +28,8 @@ public class RunKernelApLoaderProbe extends GhidraScript {
     private static final long FILE_NAME = 0x9fc21000L;
     private static final long HANDLE = 0x9fc23000L;
     private static final long HEADER = 0x9fc22200L;
+    private static final long BSS_CANARY = 0x9fc13ee0L;
+    private static final long BSS_CANARY_VALUE = 0x13579bdfL;
     private static final long GLOBAL_BASE_CELL = 0x9fc1a8acL;
     private static final long BUFFER_BASE = 0x9fc22000L;
     private static final long SLOT_TABLE = 0x9fc1aaecL;
@@ -94,6 +96,11 @@ public class RunKernelApLoaderProbe extends GhidraScript {
         return false;
     }
 
+    private boolean allEqual(byte[] bytes, byte expected) {
+        for (byte value : bytes) if (value != expected) return false;
+        return true;
+    }
+
     private void returnFromStub(PcodeThread<byte[]> thread, PcodeEmulator emulator,
             Register v0, Register ra, Register isa, AddressSpace space,
             SleighLanguage language, long result) throws Exception {
@@ -135,6 +142,11 @@ public class RunKernelApLoaderProbe extends GhidraScript {
                     i, offset, length, destination));
             if (length != 0) expectedSections.add(new int[] {offset, length, destination});
         }
+        long expectedBssAddress = littleWord(ap, 0x3c) & 0xffffffffL;
+        int expectedBssLength = littleWord(ap, 0x38);
+        require(expectedBssAddress == 0x9fc13e98L && expectedBssLength == 0x48,
+            String.format("unexpected manager.ap BSS range %08x+%x",
+                expectedBssAddress, expectedBssLength));
 
         SleighLanguage language = (SleighLanguage) currentProgram.getLanguage();
         AddressSpace space = language.getDefaultSpace();
@@ -152,8 +164,11 @@ public class RunKernelApLoaderProbe extends GhidraScript {
         PcodeEmulator emulator = new PcodeEmulator(language);
         // File offset 0x2400 maps to the resident B0 window at 0x9400.
         emulator.getSharedState().setVar(space, 0x7000L, kernel.length, true, kernel);
-        byte[] zeroRam = new byte[RAM_SIZE];
-        emulator.getSharedState().setVar(space, RAM, zeroRam.length, true, zeroRam);
+        byte[] seededRam = new byte[RAM_SIZE];
+        int bssOffset = (int)(expectedBssAddress - RAM);
+        Arrays.fill(seededRam, bssOffset, bssOffset + expectedBssLength, (byte)0xa5);
+        emulator.getSharedState().setVar(space, RAM, seededRam.length, true, seededRam);
+        putWord(emulator, space, BSS_CANARY, BSS_CANARY_VALUE);
         putWord(emulator, space, GLOBAL_BASE_CELL, BUFFER_BASE);
         putWord(emulator, space, HANDLE + 4, 0x12000L);
         put(emulator, space, FILE_NAME, new byte[] {'m','a','n','a','g','e','r','.','a','p',0});
@@ -248,11 +263,13 @@ public class RunKernelApLoaderProbe extends GhidraScript {
                     validated = true;
                     effect = "header-check:synthetic-zero-return-rom-validator-unmodeled";
                 } else if (target == 0xbfc045f4L) { // fill (dst,value,length)
-                    long expectedBssAddress = littleWord(ap, 0x3c) & 0xffffffffL;
-                    int expectedBssLength = littleWord(ap, 0x38);
                     require(validated && x0 == expectedBssAddress && x1 == 0
                             && x2 == expectedBssLength,
                         String.format("unexpected BSS fill args %08x,%08x,%08x", x0,x1,x2));
+                    require(allEqual(read(thread, space, x0, (int)x2), (byte)0xa5),
+                        "BSS range was not nonzero before the synthetic fill");
+                    require(word(thread, space, x0 + x2, language) == BSS_CANARY_VALUE,
+                        "BSS end canary was not intact before the synthetic fill");
                     put(emulator, space, x0, new byte[(int)x2]);
                     clearedBss = true;
                     effect = String.format("bss-clear:synthetic,dst=%08x,len=%x",x0,x2);
@@ -298,6 +315,8 @@ public class RunKernelApLoaderProbe extends GhidraScript {
         byte[] bss = read(thread, space, bssAddress, bssLength);
         require(bssLength == 0x48 && Arrays.equals(bss, new byte[bssLength]),
             "BSS bytes were not cleared by synthetic fill");
+        require(word(thread, space, BSS_CANARY, language) == BSS_CANARY_VALUE,
+            "BSS fill crossed its end canary");
         require(word(thread, space, SLOT_TABLE + SLOT*4L, language) == 0x12000L,
             "loader did not store the synthetic file offset in slot 6");
         require(word(thread, space, 0x9fc1a8a0L, language) == 0x9fc1d9fcL,
