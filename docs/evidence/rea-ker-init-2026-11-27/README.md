@@ -33,6 +33,25 @@ this raw-member ELF mapping. Treat the order and direct local calls as
 Ghidra observations; do not infer the external loader ABI or bootloader
 handoff from them.
 
+## manager.ap dispatch boundary
+
+REA decompiles 0xbfc321c8 as calling FUN_bfc33500, then calling a computed
+target with (pointer-to-"manager.ap", 6, *(uint32_t *)0xbfc32fc4), followed by
+FUN_bfc334b0. The hash-matched ker_init.bin bytes at 0xbfc32fc4 are zero, so
+the observed arguments are ("manager.ap", 6, 0).
+
+Binutils independently decodes the target construction at 0xbfc321f4:
+
+    lui v0, 0x2f01
+    addiu v0, v0, -0x6bf7
+    jalr v0
+
+The computed pointer is 0x2f009409 (tagged MIPS16 entry 0x2f009408). This
+identifies a concrete handoff boundary, but neither the target body nor the
+meaning of selector 6 is present in the ker_init mapping. The string and
+arguments make an app-launch/load operation plausible; this remains a
+hypothesis until the target's code or a runtime trace is available.
+
 ## Newly reviewed register sequence at 0xbfc3282c
 
 REA recovered a straight-line routine that:

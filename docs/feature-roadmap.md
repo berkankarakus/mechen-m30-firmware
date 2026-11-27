@@ -90,9 +90,11 @@ denemesi anlamına gelmez.
    callback gövdesini ve başlık helper'larını yerel corpus'ta ara,
    0xbfc04140 imzasını ve 0x4c/0x58 başlık uzunluğu farkını RAM-backed
    p-code'da sınayıp payload kopyalama adımını bul. Ardından 0xbfc3282c
-   register dizisi ve 0xbfc329a0'ın argüman
-   +4 seçimini incele; ROM dönüşlerini sentetik tut ve MMIO adreslerine
-   donanım anlamı atama. İlk gözlem:
+   register dizisi ve 0xbfc329a0'ın argüman +4 seçimini incele. Aynı entry,
+   manager.ap adını (6,0) ile MIPS16-tagged 0x2f009409 hedefine veriyor;
+   target body/selector 6 bilinmiyor. Önce bu hedefi mevcut yerel corpus'ta
+   ara. ROM dönüşlerini sentetik tut ve MMIO adreslerine donanım anlamı atama.
+   İlk gözlem:
    docs/evidence/rea-ker-init-2026-11-27/README.md.
 5. **Ses tarafını sınırda tut:** `usound` producer/consumer ve DAC byte
    transferi geçişlerini birlikte trace et; decoder/DSP/ASRC/DAC'ın audible
