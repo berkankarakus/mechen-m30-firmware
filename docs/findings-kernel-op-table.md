@@ -156,6 +156,21 @@ Bank A6 of `kernel.drv`, decompiled and executed with
   `(stack base + 0xc0) & 0x3ffff` per id (a guard limit, INFERENCE). The id
   lookup `0xbfc196d0` is outside every corpus segment (UNKNOWN).
 
+### Op 0x4a task/guard table p-code boundary probes
+
+Reproduce with: bash tools/ghidra/run_kernel_task_create_probe.sh <kernel.drv> [lookup-slot] [task-id] [entry-a3-sentinel]
+
+This executes the real extracted MIPS16 body at 0x9944; ROM lookup (0xbfc196d0), fill (0xbfc045f5) and task-create (0xbfc069e1) remain synthetic helper boundaries. The default slot result and task ID are synthetic inputs, not claims about the ROM lookup helper's real return value.
+
+For descriptor {entry=0xbfc27735, argument=0x9fc21b08, stack_top=0x9fc1bdf0, size=0x4b0}, the probe passed slot results 2 and 7, plus synthetic out-of-range results 8 and 0xffffffff. Results below 8 wrote the expected {stack_top & 0x3ffff, size} into exactly the selected 8-byte record. Results 8 and 0xffffffff left the eight-record area unchanged, but the real op body still reached synthetic fill and task-create boundaries. This does not prove the ROM lookup helper returns either value in normal use, nor that 0xffffffff is its failure sentinel.
+
+With synthetic slot 2, task IDs 7, 8 and 255 wrote the expected guard word at 0xbfc19974 + id*4; ID 0x103 behaved as ID 3 after the operation's byte mask. The probe compares the full 0x500-byte synthetic region against an expected image, so only the chosen stack record and ID-indexed word may change. ID-8 and ID-255 cases establish address calculation in the extracted op, not the allocated size of the real guard table or validity of those IDs. Literal task-helper callsites in this corpus use IDs 3 and 4; generic AP entry points pass a dynamic *param2 whose runtime values are unresolved. Dispatcher binding and ROM lookup semantics remain unresolved.
+
+At the fill boundary, valid slots overwrite register a3 with 0x3ffff, while out-of-range slots preserve a caller-seeded value; the probe asserts both cases. Its meaning to the ROM fill helper is unknown. At task-create, only the record pointer, ID and flag are treated as explicit call arguments; a3 is reported as unspecified, not labeled as a record-size argument.
+
+No AP callback or task is started. Stack fill writes only the declared 0x4b0 bytes through a synthetic boundary. The adjacent canary checks this harness write range only; they do not constrain ROM fill behavior. Task-create returns immediately through a synthetic stub. This verifies extracted op behavior, not ROM, scheduler, or device behavior.
+
+
 Consequence (VERIFIED in kernel code, dispatcher link INFERENCE): `config.ap`
 `FUN_40dd5034` creates id 3; both `mmm_mp.al` and `mmm_pp.al`
 `FUN_68012d00` attach id 3 and store the same pointer at context `+0x9c`.
