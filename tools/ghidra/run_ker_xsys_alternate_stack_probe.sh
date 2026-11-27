@@ -58,6 +58,18 @@ grep -Fq 'KER XSYS ALTERNATE STACK PROFILE PASS label=selector-index-3-above sp-
   cat "$WORK/run.log" >&2
   exit 1
 }
+grep -Fq 'KER XSYS ALTERNATE STACK PROFILE PASS label=signed-index-0x80 sp-mask=0x1ba00 limit=0x1ba00 path=alternate' "$WORK/run.log" || {
+  cat "$WORK/run.log" >&2
+  echo "signed selector index 0x80 did not use its sign-extended table entry" >&2
+  exit 1
+}
+grep -Fq 'KER XSYS ALTERNATE STACK PROFILE PASS label=signed-index-0xff sp-mask=0x1ba00 limit=0x1ba00 path=alternate' "$WORK/run.log" || {
+  cat "$WORK/run.log" >&2
+  echo "signed selector index 0xff did not use its sign-extended table entry" >&2
+  exit 1
+}
+grep -Fq 'table-index=128 table-address=0xbfc19774' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'table-index=255 table-address=0xbfc19970' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep 'KER XSYS ALTERNATE STACK' "$WORK/run.log"
 AFTER_SHA=$(shasum -a 256 "$XSYS" | awk '{print $1}')
 [ "$INPUT_SHA" = "$AFTER_SHA" ] || {

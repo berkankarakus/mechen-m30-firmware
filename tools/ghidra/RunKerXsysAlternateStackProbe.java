@@ -69,7 +69,10 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         putByte(memory, STACK_COUNT, 0);
         putByte(memory, ROM_STACK_COUNT, 0);
         putWord(memory, STACK_TOP, STACK_LIMIT);
-        putWord(memory, TABLE + tableIndex * 4L, tableLimit);
+        long signedIndex = (byte)tableIndex;
+        putWord(memory, TABLE + signedIndex * 4L, tableLimit);
+        if ((tableIndex & 0x80) != 0)
+            putWord(memory, TABLE + (tableIndex & 0xff) * 4L, tableLimit - 1);
         putWord(memory, STACK_MEMORY + 0xffc, 0xccccccccL);
 
         EmulatorHelper emu = new EmulatorHelper(currentProgram);
@@ -123,10 +126,11 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
             }
 
             println(String.format(
-                "KER XSYS ALTERNATE STACK PROFILE PASS label=%s sp-mask=0x%05x limit=0x%05x path=%s final-sp=0x%08x saved-sp=0x%08x stack-index=%d stack-count=%d rom-count=%d next-top=0x%08x steps=%d table-index=%d rom-handler-executed=0",
+                "KER XSYS ALTERNATE STACK PROFILE PASS label=%s sp-mask=0x%05x limit=0x%05x path=%s final-sp=0x%08x saved-sp=0x%08x stack-index=%d stack-count=%d rom-count=%d next-top=0x%08x steps=%d table-index=%d table-address=0x%08x rom-handler-executed=0",
                 label, inputSp & STACK_MASK, tableLimit,
                 expectAlternate ? "alternate" : "direct", finalSp, savedSp,
-                stackIndex, stackCount, romStackCount, nextStackTop, steps, tableIndex));
+                stackIndex, stackCount, romStackCount, nextStackTop, steps, tableIndex,
+                TABLE + ((byte)tableIndex) * 4L));
         }
         finally {
             emu.dispose();
@@ -145,7 +149,7 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         MemoryBlock xsys = memory.getBlock(addr(ENTRY));
         require(xsys != null, "ker_xsys segment is not mapped");
         mapRam(memory, "kerxsys_stack_selector_state", 0x9fc1a000L, 0x1000);
-        mapRam(memory, "kerxsys_stack_selector_table", 0xbfc19900L, 0x500);
+        mapRam(memory, "kerxsys_stack_selector_table", 0xbfc19700L, 0x700);
         mapRam(memory, "kerxsys_alternate_stack", STACK_MEMORY, 0x1000);
 
         currentProgram.getProgramContext().setValue(
@@ -158,6 +162,8 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         runProfile(memory, "below", 0x9fc11fffL, 0x12000L, 0, true);
         runProfile(memory, "equal", 0x9fc12000L, 0x12000L, 0, true);
         runProfile(memory, "above", 0x9fc12001L, 0x12000L, 0, false);
+        runProfile(memory, "signed-index-0x80", 0x9fc1ba00L, 0x1ba00L, 0x80, true);
+        runProfile(memory, "signed-index-0xff", 0x9fc1ba00L, 0x1ba00L, 0xff, true);
         int selectorIndex = getScriptArgs().length == 3
             ? (int)Long.decode(getScriptArgs()[1]).longValue() & 0xff : 3;
         long opGuard = getScriptArgs().length == 3

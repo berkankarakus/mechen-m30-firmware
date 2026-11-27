@@ -303,3 +303,28 @@ ROM lookup, fill and task-create services remain synthetic. The result
 corroborates the address/data convention across extracted code, but does not
 prove real table allocation, scheduler linkage, natural exception state, ROM
 behavior or ATJ2127 hardware behavior.
+
+
+## Signed selector-index byte
+
+Binutils disassembly of the hash-pinned ker_xsys.bin confirms that the selector
+loads 0x9fc1a495 with signed MIPS lb, shifts the sign-extended value left by
+two, and adds it to 0xbfc19974 before the word load. The p-code probe now
+distinguishes signed from unsigned indexing: for indices 0x80 and 0xff it
+places different threshold sentinels at the signed and unsigned candidate
+addresses, then executes the real selector at an SP equal to the signed-entry
+threshold. Both runs take the alternate-stack path using the signed address:
+index 0x80 reads 0xbfc19774 (base - 0x200); index 0xff reads 0xbfc19970
+(base - 4). The unsigned decoys are one byte threshold lower and would select
+the direct path. The hash-pinned wrapper asserts both branch outcomes and
+effective addresses.
+
+This proves the extracted selector's signed-byte address calculation for these
+synthetic inputs. It does not establish that the natural selector ever takes a
+high-bit value. The extracted ker_init function at 0xbfc334b0 computes this
+byte from two unavailable fixed-ROM table lookups and stores it at
+0x9fc1a495; those table bytes and the runtime value range remain unknown. If a
+high-bit value occurs, the selector reads before 0xbfc19974; index 0xff lands
+inside the preceding 8-slot task-record region at 0xbfc19970. Whether that
+alias is intentional or reachable is unresolved. Reproduce with
+bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh.
