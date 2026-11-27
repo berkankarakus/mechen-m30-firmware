@@ -50,6 +50,51 @@ register meanings, units, hardware effects, and the source/meaning of
 0x9fc1a8a8 remain unknown. No peripheral model should be based on the
 hypothesis yet.
 
+## Newly found kernel.drv lookup and header gate
+
+The kernel-init entry calls 0xbfc33418 with the string kernel.drv. REA
+recovers 0xbfc33418 calling 0xbfc33170 first. The latter uppercases ASCII
+lowercase letters, converts the dotted name into an 11-byte short-name key,
+then asks the callback at 0x9fc1a8c8 for records beginning at offset 0x200
+and advancing by 0x20. It compares the first 11 bytes, fetches a full 0x20
+byte record on a match, and returns one of eight 0x10-byte state slots. This
+strongly resembles a FAT-style 8.3 file lookup, but the callback's backing
+store and exact record fields are still unknown.
+
+The earlier initializer 0xbfc32bc8 assigns the callback slot
+0x9fc1a8c8 = 0xbfc045a9. This pins the callback target, not its body or
+semantics; the target remains in the unavailable fixed-ROM range.
+
+After lookup, 0xbfc33418 clears a 0x58-byte stack buffer, calls resident
+helpers with (handle,0,0) and (handle,buffer,0x58), then compares buffer+4
+against four bytes at 0xbfc04140. A nonzero comparison returns -1. On zero,
+it stores handle+4 plus byte-derived halfwords from header offsets 0x49 and
+0x4d into the descriptor at 0x9fc1aac4, calls a final handle helper, and
+returns zero. If lookup returns zero, this function loops forever. The
+resident helper bodies are absent, so their names and full side effects are
+not asserted.
+
+The extracted kernel.drv agrees with the likely format: bytes +4..+7 are
+ASCII yqhx. Its bytes at +0x49 and +0x4d are 0x0e and 0x24. This makes
+0xbfc04140 a strong candidate for the yqhx signature expected by the
+comparison, but those fixed-ROM bytes are unavailable, so literal equality
+is not directly verified. The firmware reads 0x58 bytes although the
+existing host parser models the 0x4c-byte YQHX structure. Offset +0x49 is
+within the parser's entry-context field, while +0x4d is outside that
+0x4c-byte structure; the meaning of the stored +0x4d byte and any later
+segment copy remain unresolved. This function does not itself prove that the
+payload was loaded or executed.
+
+The previous finding that kernel.drv functions 0xbfc0a408/0xa578 are not
+generic file loaders still stands. This newly recovered path is in
+ker_init.bin and is a separate boot-time lookup/header-validation candidate.
+
+Two local routines called immediately after this header gate do not expose
+the missing copy step in their recovered bodies: 0xbfc33328 writes a set of
+control values and makes unresolved external calls; 0xbfc333d4 fills selected
+bytes in RAM tables with 0xff. The payload-copy routine may be in a fixed-ROM
+helper or a later path and remains an open question.
+
 ## Other unlabelled routines worth preserving in the review queue
 
 0xbfc329a0 branches on the byte at argument +4, writes one of four
