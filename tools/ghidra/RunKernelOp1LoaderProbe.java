@@ -21,14 +21,12 @@ import java.util.List;
 public class RunKernelOp1LoaderProbe extends GhidraScript {
     private static final long ENTRY = 0x9578L;
     private static final long RETURN_PC = 0x00700100L;
-    private static final long HEADER_WORD = 0xbfc27bdcL;
     private static final long RAM = 0x9fc10000L;
     private static final int RAM_SIZE = 0x20000;
     private static final long STACK = 0x9fc2ff00L;
     private static final long FILE_NAME = 0x9fc21000L;
     private static final long HANDLE = 0x9fc23000L;
     private static final long HEADER = 0x9fc22200L;
-    private static final long BSS_CANARY = 0x9fc28f30L;
     private static final long BSS_CANARY_VALUE = 0x13579bdfL;
     private static final long GLOBAL_BASE_CELL = 0x9fc1a8acL;
     private static final long BUFFER_BASE = 0x9fc22000L;
@@ -39,7 +37,6 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
     private static final int MAX_STEPS = 20000;
     private static final byte[] RETURN_STUB = {(byte)0xa0, (byte)0xe8}; // MIPS16 jrc ra
     private static final String KERNEL_SHA = "58f9d0c62bdbdab7cfeee1c5e65bbe8b88ee962f8eecd3dd0515d1a1056d8bd6";
-    private static final String AL_SHA = "101f148c3410583e4bbf050a0cd90d2707f65c63c42c139b97be5617baffc744";
     private static final long[] STUBS = {
         0xbfc05124L, 0x1f089000L, 0xbfc043acL, 0xbfc04390L,
         0xbfc04418L, 0xbfc04698L, 0xbfc045f4L, 0xbfc04634L,
@@ -121,33 +118,43 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
     @Override
     public void run() throws Exception {
         require(getScriptArgs().length == 2,
-            "usage: RunKernelOp1LoaderProbe.java HASH_MATCHING_KERNEL.DRV HASH_MATCHING_ADHIFI.AL");
+            "usage: RunKernelOp1LoaderProbe.java HASH_MATCHING_KERNEL.DRV HASH_MATCHING_AL_FILE");
         byte[] kernel = Files.readAllBytes(Paths.get(getScriptArgs()[0]));
         byte[] al = Files.readAllBytes(Paths.get(getScriptArgs()[1]));
+        String fileName = Paths.get(getScriptArgs()[1]).getFileName().toString();
+        String expectedAlSha = fileName.equals("adhifi.al")
+            ? "101f148c3410583e4bbf050a0cd90d2707f65c63c42c139b97be5617baffc744"
+            : fileName.equals("mmm_mp.al")
+                ? "57b541ad791637e30135db6c114da98d5680b5f0907ffabf74bf57fa4977a199" : "";
         require(sha256(kernel).equals(KERNEL_SHA), "unexpected kernel.drv SHA-256: " + sha256(kernel));
-        require(sha256(al).equals(AL_SHA), "unexpected adhifi.al SHA-256: " + sha256(al));
-        require(al.length >= 0x44, "adhifi.al truncated before loader header");
+        require(!expectedAlSha.isEmpty() && sha256(al).equals(expectedAlSha),
+            "unexpected or unsupported AL input: " + fileName + " sha256=" + sha256(al));
+        require(al.length >= 0x44, fileName + " truncated before loader header");
         long headerWord = littleWord(al, 0x40) & 0xffffffffL;
-        require(headerWord == HEADER_WORD,
-            String.format("unexpected adhifi.al header word: %08x", headerWord));
+        long expectedHeaderWord = fileName.equals("adhifi.al") ? 0xbfc27bdcL : 0xbfc13865L;
+        require(headerWord == expectedHeaderWord,
+            String.format("unexpected %s header word: %08x", fileName, headerWord));
         byte[] expectedMagic = {'y','q','h','x'};
         require(Arrays.equals(Arrays.copyOfRange(al, 4, 8), expectedMagic),
-            "hash-pinned adhifi.al header does not contain yqhx at +4");
+            "hash-pinned AL header does not contain yqhx at +4");
         List<int[]> expectedSections = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             int offset = littleWord(al, 8 + i * 12);
             int length = littleWord(al, 12 + i * 12);
             int destination = littleWord(al, 16 + i * 12);
             require(offset >= 0 && length >= 0 && offset <= al.length - length,
-                String.format("invalid adhifi.al section %d: %08x,%08x,%08x",
+                String.format("invalid %s section %d: %08x,%08x,%08x", fileName,
                     i, offset, length, destination));
             if (length != 0) expectedSections.add(new int[] {offset, length, destination});
         }
         long expectedBssAddress = littleWord(al, 0x3c) & 0xffffffffL;
         int expectedBssLength = littleWord(al, 0x38);
-        require(expectedBssAddress == 0x9fc28c00L && expectedBssLength == 0x330,
-            String.format("unexpected adhifi.al BSS range %08x+%x",
+        long expectedBssStart = fileName.equals("adhifi.al") ? 0x9fc28c00L : 0x9fc13b04L;
+        int expectedBssSize = fileName.equals("adhifi.al") ? 0x330 : 0x1e0;
+        require(expectedBssAddress == expectedBssStart && expectedBssLength == expectedBssSize,
+            String.format("unexpected %s BSS range %08x+%x", fileName,
                 expectedBssAddress, expectedBssLength));
+        long bssCanary = expectedBssAddress + expectedBssLength;
 
         SleighLanguage language = (SleighLanguage) currentProgram.getLanguage();
         AddressSpace space = language.getDefaultSpace();
@@ -169,11 +176,13 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
         int bssOffset = (int)(expectedBssAddress - RAM);
         Arrays.fill(seededRam, bssOffset, bssOffset + expectedBssLength, (byte)0xa5);
         emulator.getSharedState().setVar(space, RAM, seededRam.length, true, seededRam);
-        putWord(emulator, space, BSS_CANARY, BSS_CANARY_VALUE);
+        putWord(emulator, space, bssCanary, BSS_CANARY_VALUE);
         putWord(emulator, space, GLOBAL_BASE_CELL, BUFFER_BASE);
         putWord(emulator, space, HANDLE + 4, 0x12000L);
         putWord(emulator, space, FLAG_WORD, 0xa5a55a5aL);
-        put(emulator, space, FILE_NAME, new byte[] {'a','d','h','i','f','i','.','a','l',0});
+        put(emulator, space, FILE_NAME,
+            Arrays.copyOf((fileName + "\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                fileName.length() + 1));
         for (long stub : STUBS) put(emulator, space, stub, RETURN_STUB);
 
         PcodeThread<byte[]> thread = emulator.newThread();
@@ -214,7 +223,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                 long result = 0;
                 String effect;
                 if (target == 0x1f089000L) { // filesystem open
-                    require(!opened && cString(thread, space, x0).equals("adhifi.al"),
+                    require(!opened && cString(thread, space, x0).equals(fileName),
                         "loader opened unexpected path: " + cString(thread, space, x0));
                     require(x1 == 0 && x2 == 0, "unexpected open flags/extra arg");
                     opened = true;
@@ -223,7 +232,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                 } else if (target == 0xbfc043acL) { // seek(handle, origin, offset)
                     require(opened && x0 == HANDLE && x1 == 0,
                         String.format("unexpected seek %08x,%08x,%08x", x0, x1, x2));
-                    require(x2 <= al.length, "seek exceeds adhifi.al length");
+                    require(x2 <= al.length, "seek exceeds " + fileName + " length");
                     filePosition = (int)x2;
                     effect = "seek:" + Integer.toHexString(filePosition);
                 } else if (target == 0xbfc04418L) { // read(handle, dst, length)
@@ -262,7 +271,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                         String.format("unexpected BSS fill args %08x,%08x,%08x", x0,x1,x2));
                     require(allEqual(read(thread, space, x0, (int)x2), (byte)0xa5),
                         "BSS range was not nonzero before the synthetic fill");
-                    require(word(thread, space, x0 + x2, language) == BSS_CANARY_VALUE,
+                    require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
                         "BSS end canary was not intact before the synthetic fill");
                     put(emulator, space, x0, new byte[(int)x2]);
                     clearedBss = true;
@@ -308,20 +317,20 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
         byte[] bss = read(thread, space, expectedBssAddress, expectedBssLength);
         require(Arrays.equals(bss, new byte[expectedBssLength]),
             "BSS bytes were not cleared by synthetic fill");
-        require(word(thread, space, BSS_CANARY, language) == BSS_CANARY_VALUE,
+        require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
             "BSS fill crossed its end canary");
         require(word(thread, space, SLOT_TABLE + SLOT*12L + 8, language) == 0x12000L,
             "op1 loader did not store the synthetic file offset in the slot table");
-        require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == HEADER_WORD,
+        require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == headerWord,
             "op1 loader did not store the +0x40 header value in its secondary table");
         require(word(thread, space, FLAG_WORD, language) == 0,
             "op1 loader did not clear the global flag word");
 
         for (String call : calls) println("KERNEL OP1 LOADER EDGE " + call);
-        println(String.format("KERNEL OP1 LOADER PCODE PASS kernel-sha256=%s al-sha256=%s "
+        println(String.format("KERNEL OP1 LOADER PCODE PASS kernel-sha256=%s al-sha256=%s file=%s "
             + "entry=%08x steps=%d section-reads=%d slot=%d header-word=%08x "
             + "filesystem-and-ROM-effects=synthetic module-entry=not-called",
-            KERNEL_SHA,AL_SHA,ENTRY,steps,sectionReads,SLOT,headerWord));
+            KERNEL_SHA,expectedAlSha,fileName,ENTRY,steps,sectionReads,SLOT,headerWord));
     }
 
     private int littleWord(byte[] bytes, int offset) {
