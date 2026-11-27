@@ -270,8 +270,36 @@ direct path. The default index-0 profiles still pass.
 This cross-checks two extracted address/data conventions using a synthetic
 shared table and synthetic selector byte. It supports the inference that the
 op's per-ID guard word is consumable by the exception selector when the byte
-index matches. It does not prove the scheduler writes ID 3 to 0x9fc1a495, that
-the runtime mapping is identical, or how many guard entries are allocated.
+index matches. It does not prove any natural path writes selector index 3 to 0x9fc1a495, that
+a task ID is the same value as this selector index, that the runtime mapping
+is identical, or how many guard entries are allocated.
 The selector's real callers and ROM behavior remain unknown. Reproduce with
 bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh
 <hash-matching-ker_xsys.bin>.
+
+
+### Chained task-writer to exception-selector probe
+
+Reproduce the two-stage Ghidra run with:
+
+```sh
+bash tools/ghidra/run_task_guard_bridge_probe.sh
+```
+
+The wrapper hash-checks the extracted `kernel.drv` and `ker_xsys.bin`. It
+executes the real extracted op-`0x4a` body in MIPS16 p-code with synthetic
+lookup slot 2 and writer task ID 31, reads the resulting guard word from the p-code
+memory image, then passes that observed word to a second Ghidra run of the
+real extracted MIPS32 selector with synthetic selector index 31. The two numeric inputs are deliberately equal in this harness; no natural task-ID to selector-index link has been established. For the fixed descriptor, the writer emits
+`0x1ba00`; the selector receives index 31 and that value and takes alternate
+stack at masked SP `0x1b9ff` and `0x1ba00`, and the direct path at
+`0x1ba01`. The wrapper and both individual runs pass.
+
+A separate REA/Ghidra analysis of ker_init.bin identifies FUN_bfc334b0 as a selector writer: it computes a selector from state and fixed-ROM table bytes, then stores it at 0x9fc1a494 and 0x9fc1a495. FUN_bfc33500 initializes these fields. The fixed-ROM table contents are unavailable, so the natural selector value and any relationship to task IDs remain unknown.
+
+This is a value bridge between two independent emulator runs, not one shared
+RAM image. The selector-index byte and stack pointers are synthetic; the op's
+ROM lookup, fill and task-create services remain synthetic. The result
+corroborates the address/data convention across extracted code, but does not
+prove real table allocation, scheduler linkage, natural exception state, ROM
+behavior or ATJ2127 hardware behavior.

@@ -71,6 +71,6 @@ public class RunKernelTaskCreateProbe extends GhidraScript {
         int guardOffset=0x40+(taskId&0xff)*4;storeLE(expectedTable,guardOffset,(STACK_BASE+0xc0)&0x3ffffL,4);
         req(Arrays.equals(read(TASK_TABLE,expectedTable.length),expectedTable),"task/guard table changed outside expected slot and id-indexed word");
         byte[] stack=read(STACK_BASE,STACK_SIZE);for(byte b:stack)req((b&255)==0x5a,"synthetic fill did not cover declared stack");req(word(CANARY)==CANARY_VALUE,"synthetic fill crossed probe canary");
-        for(String c:calls)println("KERNEL TASK OP4A EDGE "+c);println(String.format("KERNEL TASK OP4A PCODE PASS steps=%d id=%02x table-slot=%08x stack=%08x+%x rom-effects=synthetic",steps,taskId&0xff,taskSlotUnsigned,STACK_BASE,STACK_SIZE));
+        long guardWord=word(TASK_TABLE+0x40L+(taskId&0xff)*4L);for(String c:calls)println("KERNEL TASK OP4A EDGE "+c);println(String.format("KERNEL TASK OP4A PCODE PASS steps=%d id=%02x table-slot=%08x stack=%08x+%x guard=%08x rom-effects=synthetic",steps,taskId&0xff,taskSlotUnsigned,STACK_BASE,STACK_SIZE,guardWord));
     }
 }

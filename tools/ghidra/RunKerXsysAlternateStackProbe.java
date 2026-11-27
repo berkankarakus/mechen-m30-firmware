@@ -135,8 +135,8 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 1,
-            "usage: RunKerXsysAlternateStackProbe.java KER_XSYS.BIN");
+        require(getScriptArgs().length == 1 || getScriptArgs().length == 3,
+            "usage: RunKerXsysAlternateStackProbe.java KER_XSYS.BIN [SELECTOR_INDEX GUARD_WORD]");
         byte[] input = java.nio.file.Files.readAllBytes(
             java.nio.file.Paths.get(getScriptArgs()[0]));
         require(input.length == 0x800, "unexpected ker_xsys.bin size");
@@ -158,12 +158,15 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         runProfile(memory, "below", 0x9fc11fffL, 0x12000L, 0, true);
         runProfile(memory, "equal", 0x9fc12000L, 0x12000L, 0, true);
         runProfile(memory, "above", 0x9fc12001L, 0x12000L, 0, false);
-        int taskId = 3;
-        long opGuard = (0x9fc1bdf0L - 0x4b0L + 0xc0L) & STACK_MASK;
-        runProfile(memory, "task-id-3-below", 0x9fc00000L + opGuard - 1, opGuard, taskId, true);
-        runProfile(memory, "task-id-3-equal", 0x9fc00000L + opGuard, opGuard, taskId, true);
-        runProfile(memory, "task-id-3-above", 0x9fc00000L + opGuard + 1, opGuard, taskId, false);
-        println(String.format("KER XSYS TASK-GUARD CROSS-CHECK PASS id=%d table=0x%08x guard=0x%05x frame-size=184 rom-handler-executed=0", taskId, TABLE, opGuard));
-        println("KER XSYS ALTERNATE STACK P-CODE PASS default-table-index=0 plus-task-id-3 mask=0x3ffff frame-size=184 rom-handler-executed=0");
+        int selectorIndex = getScriptArgs().length == 3
+            ? (int)Long.decode(getScriptArgs()[1]).longValue() & 0xff : 3;
+        long opGuard = getScriptArgs().length == 3
+            ? Long.decode(getScriptArgs()[2]).longValue() & STACK_MASK
+            : (0x9fc1bdf0L - 0x4b0L + 0xc0L) & STACK_MASK;
+        runProfile(memory, "selector-index-" + selectorIndex + "-below", 0x9fc00000L + opGuard - 1, opGuard, selectorIndex, true);
+        runProfile(memory, "selector-index-" + selectorIndex + "-equal", 0x9fc00000L + opGuard, opGuard, selectorIndex, true);
+        runProfile(memory, "selector-index-" + selectorIndex + "-above", 0x9fc00000L + opGuard + 1, opGuard, selectorIndex, false);
+        println(String.format("KER XSYS TASK-GUARD CROSS-CHECK PASS selector-index=%d table=0x%08x guard=0x%05x frame-size=184 rom-handler-executed=0", selectorIndex, TABLE, opGuard));
+        println("KER XSYS ALTERNATE STACK P-CODE PASS default-table-index=0 plus-selector-index=" + selectorIndex + " mask=0x3ffff frame-size=184 rom-handler-executed=0");
     }
 }
