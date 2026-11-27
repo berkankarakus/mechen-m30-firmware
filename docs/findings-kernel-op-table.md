@@ -121,6 +121,14 @@ Bank B0 of `kernel.drv`, read with the repo's `MapSegments.java`/`DumpAt.java`:
 - Helpers `0xbfc05125/0xbfc05369` (lock/unlock), `0xbfc043ad/0xbfc04419/
   0xbfc04391` (seek/read/close), `0xbfc04635` (copy), `0xbfc045f5` (fill) are
   ROM; their names are inferred from call shapes.
+- A separate static call-site cross-check now supplies the boot-side call
+  shape: `ker_init.bin` `FUN_bfc321c8` computes tagged bank-0 address
+  `0x2f009409` and calls it with `("manager.ap", 6, 0)`. The address maps
+  to bank-0 operation 0 at `0x9408`; the extracted M30 body at that offset
+  is the YQHX AP loader described above. This establishes a direct extracted
+  `ker_init` → bank-0 operation-0 loader call path and its arguments, but not
+  that natural device boot reaches it. `EXECE_AP` is only the SDK label; the
+  loader behavior comes from the M30 decompile.
 - How the manager message `{0x201, appId, param}` becomes `(name, slot, param)`
   is not shown by this code (UNKNOWN). None of these operations touches shared
   memory id 3.

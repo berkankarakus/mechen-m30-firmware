@@ -47,10 +47,21 @@ Binutils independently decodes the target construction at 0xbfc321f4:
     jalr v0
 
 The computed pointer is 0x2f009409 (tagged MIPS16 entry 0x2f009408). This
-identifies a concrete handoff boundary, but neither the target body nor the
-meaning of selector 6 is present in the ker_init mapping. The string and
-arguments make an app-launch/load operation plausible; this remains a
-hypothesis until the target's code or a runtime trace is available.
+matches bank 0/window 0x9400 operation 0 in the extracted kernel.drv operation
+table. That entry points to MIPS16 function 0x9408; its decompile is recorded
+in docs/evidence/kernel-op-table-2026-11-27/kernel-bank-b0-a2-loaders.c and
+shows a real YQHX AP loader: open by name, read/check the 0x4c-byte header,
+copy nonempty sections, clear BSS, close, then call the AP entry. The
+independent ker_init caller therefore executes manager.ap with loader slot 6
+and entry parameter 0. This upgrades the bank-0 target identity from an
+address-shape guess to a cross-artifact code match. The SDK label EXECE_AP is
+consistent with this behavior but remains only an SDK label.
+
+The loader body confirms that slot 6 selects a compact 4-byte-stride handle
+table entry (the code uses 4-byte stride for slot values 6 and 7, 12-byte
+stride otherwise). The broader meaning of slot 6 and the following
+FUN_bfc334b0 startup work remain open. The loader decompile is static; no
+natural boot or hardware execution was observed.
 
 ## Newly reviewed register sequence at 0xbfc3282c
 
