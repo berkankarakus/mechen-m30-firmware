@@ -256,3 +256,22 @@ neither tagged nor untagged entry pointer for these functions. This is bounded
 negative evidence: a computed address, resident dispatch, or missing fixed-ROM
 call can still reach either function. It means the local extracted code does
 not currently provide the missing caller edge.
+
+
+## Task guard / exception-selector cross-check
+
+The op-0x4a p-code probe derives the guard word for its synthetic descriptor as
+(stack_top - size + 0xc0) & 0x3ffff. I extended the extracted ker_xsys
+alternate-stack selector probe to seed that same value at 0xbfc19974 + 3*4 and
+set the selector byte at 0x9fc1a495 to 3. With masked SP one below 0x1ba00 and
+equal to it, the selector takes the alternate-stack path; one above takes the
+direct path. The default index-0 profiles still pass.
+
+This cross-checks two extracted address/data conventions using a synthetic
+shared table and synthetic selector byte. It supports the inference that the
+op's per-ID guard word is consumable by the exception selector when the byte
+index matches. It does not prove the scheduler writes ID 3 to 0x9fc1a495, that
+the runtime mapping is identical, or how many guard entries are allocated.
+The selector's real callers and ROM behavior remain unknown. Reproduce with
+bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh
+<hash-matching-ker_xsys.bin>.
