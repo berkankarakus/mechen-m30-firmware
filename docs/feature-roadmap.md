@@ -82,8 +82,9 @@ denemesi anlamına gelmez.
 4. **QEMU kapsamını gerçekçi şekilde genişlet:** sabit exception handler veya
    ROM kanıtı gelirse CP0/stack handoff ve overlay-entry probe'u ekle; bu kanıt
    yokken tam ATJ2127 boot/machine modeline yatırım yapma.
-   REA/Ghidra hash-pinned ker_init.bin için 26 MIPS32 prosedür buldu (keşif
-   kapsamı garanti değil; en az 20'si mevcut notlarda yoktu). Yeni yüksek
+   REA/Ghidra hash-pinned ker_init.bin ELF analizi 26 prosedür buldu; kodda
+   MIPS16 ve MIPS32 talimatları var (keşif kapsamı garanti değil; en az 20'si
+   mevcut notlarda yoktu). Yeni yüksek
    getirili aday: kernel.drv adını 8.3 anahtarına çeviren 0xbfc33170,
    0x20-byte kayıt taraması ve 0x58-byte başlık kontrolü. Önce
    0x9fc1a8c8 callback'inin 0xbfc045a9 sabit-ROM hedefine gittiği bulundu;

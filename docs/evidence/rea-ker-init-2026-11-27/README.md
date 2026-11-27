@@ -52,10 +52,12 @@ table. That entry points to MIPS16 function 0x9408; its decompile is recorded
 in docs/evidence/kernel-op-table-2026-11-27/kernel-bank-b0-a2-loaders.c and
 shows a real YQHX AP loader: open by name, read/check the 0x4c-byte header,
 copy nonempty sections, clear BSS, close, then call the AP entry. The
-independent ker_init caller therefore executes manager.ap with loader slot 6
-and entry parameter 0. This upgrades the bank-0 target identity from an
-address-shape guess to a cross-artifact code match. The SDK label EXECE_AP is
-consistent with this behavior but remains only an SDK label.
+independent ker_init caller therefore statically calls the loader to request
+manager.ap with loader slot 6 and entry parameter 0. This upgrades the bank-0
+target identity from an address-shape guess to a cross-artifact code match;
+it does not show that the device executes this path during natural boot. The
+SDK label EXECE_AP is consistent with the loader behavior but remains only an
+SDK label.
 
 The loader body confirms that slot 6 selects a compact 4-byte-stride handle
 table entry (the code uses 4-byte stride for slot values 6 and 7, 12-byte
