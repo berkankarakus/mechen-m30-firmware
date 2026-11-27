@@ -117,8 +117,10 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 2,
-            "usage: RunKernelOp1LoaderProbe.java HASH_MATCHING_KERNEL.DRV HASH_MATCHING_AL_FILE");
+        require(getScriptArgs().length == 2 || getScriptArgs().length == 3,
+            "usage: RunKernelOp1LoaderProbe.java HASH_MATCHING_KERNEL.DRV HASH_MATCHING_AL_FILE [SYNTHETIC_VALIDATOR_RESULT]");
+        long validatorResult = getScriptArgs().length == 3
+            ? Long.decode(getScriptArgs()[2]) : 0;
         byte[] kernel = Files.readAllBytes(Paths.get(getScriptArgs()[0]));
         byte[] al = Files.readAllBytes(Paths.get(getScriptArgs()[1]));
         String fileName = Paths.get(getScriptArgs()[1]).getFileName().toString();
@@ -263,8 +265,9 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                         String.format("unexpected header check args %08x,%08x,%08x", x0,x1,x2));
                     require(Arrays.equals(read(thread, space, x0, 4), expectedMagic),
                         "loaded AP header does not contain yqhx");
-                    validated = true;
-                    effect = "header-check:synthetic-zero-return-rom-validator-unmodeled";
+                    validated = validatorResult == 0;
+                    result = validatorResult;
+                    effect = String.format("header-check:synthetic-return=%08x-rom-validator-unmodeled", result);
                 } else if (target == 0xbfc045f4L) { // fill (dst,value,length)
                     require(validated && x0 == expectedBssAddress && x1 == 0
                             && x2 == expectedBssLength,
@@ -302,35 +305,47 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
             }
         }
 
-        require(returned && reg(thread, v0, language) == 0,
-            String.format("op1 loader did not return success; pc=%08x v0=%08x steps=%d calls=%s",
+        long expectedResult = validatorResult == 0 ? 0 : 0xffffffffL;
+        require(returned && reg(thread, v0, language) == expectedResult,
+            String.format("op1 loader returned unexpected result; pc=%08x v0=%08x steps=%d calls=%s",
                 thread.getCounter().getOffset(), reg(thread, v0, language), steps, calls));
-        require(opened && headerRead && validated && clearedBss,
-            "loader missed a required synthetic boundary");
-        require(sectionReads == expectedSections.size(),
+        require(opened && headerRead, "loader missed open/header boundaries");
+        if (validatorResult == 0) require(validated && clearedBss,
+            "successful validation missed BSS clear");
+        else require(!clearedBss && sectionReads == 0,
+            "failed validation modified image sections or BSS");
+        require(sectionReads == (validatorResult == 0 ? expectedSections.size() : 0),
             "unexpected non-header section read count: " + sectionReads);
         for (int[] section : expectedSections) {
+            if (validatorResult != 0) break;
             require(Arrays.equals(read(thread, space, section[2], section[1]),
                 Arrays.copyOfRange(al, section[0], section[0]+section[1])),
                 String.format("section copy mismatch src=%x dst=%08x len=%x",section[0],section[2],section[1]));
         }
-        byte[] bss = read(thread, space, expectedBssAddress, expectedBssLength);
-        require(Arrays.equals(bss, new byte[expectedBssLength]),
-            "BSS bytes were not cleared by synthetic fill");
-        require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
-            "BSS fill crossed its end canary");
-        require(word(thread, space, SLOT_TABLE + SLOT*12L + 8, language) == 0x12000L,
-            "op1 loader did not store the synthetic file offset in the slot table");
-        require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == headerWord,
-            "op1 loader did not store the +0x40 header value in its secondary table");
-        require(word(thread, space, FLAG_WORD, language) == 0,
-            "op1 loader did not clear the global flag word");
+        if (validatorResult == 0) {
+            byte[] bss = read(thread, space, expectedBssAddress, expectedBssLength);
+            require(Arrays.equals(bss, new byte[expectedBssLength]),
+                "BSS bytes were not cleared by synthetic fill");
+            require(word(thread, space, bssCanary, language) == BSS_CANARY_VALUE,
+                "BSS fill crossed its end canary");
+            require(word(thread, space, SLOT_TABLE + SLOT*12L + 8, language) == 0x12000L,
+                "op1 loader did not store the synthetic file offset in the slot table");
+            require(word(thread, space, REGISTER_TABLE + SLOT*8L + 4, language) == headerWord,
+                "op1 loader did not store the +0x40 header value in its secondary table");
+            require(word(thread, space, FLAG_WORD, language) == 0,
+                "op1 loader did not clear the global flag word");
+        } else {
+            require(allEqual(read(thread, space, expectedBssAddress, expectedBssLength), (byte)0xa5),
+                "failed validation changed the seeded BSS range");
+            require(word(thread, space, FLAG_WORD, language) == 0xa5a55a5aL,
+                "failed validation changed the global flag word");
+        }
 
         for (String call : calls) println("KERNEL OP1 LOADER EDGE " + call);
         println(String.format("KERNEL OP1 LOADER PCODE PASS kernel-sha256=%s al-sha256=%s file=%s "
             + "entry=%08x steps=%d section-reads=%d slot=%d header-word=%08x "
-            + "filesystem-and-ROM-effects=synthetic module-entry=not-called",
-            KERNEL_SHA,expectedAlSha,fileName,ENTRY,steps,sectionReads,SLOT,headerWord));
+            + "validator-return=%08x filesystem-and-ROM-effects=synthetic module-entry=not-called",
+            KERNEL_SHA,expectedAlSha,fileName,ENTRY,steps,sectionReads,SLOT,headerWord,validatorResult));
     }
 
     private int littleWord(byte[] bytes, int offset) {
