@@ -94,7 +94,9 @@ denemesi anlamına gelmez.
    manager.ap adını (6,0) ile MIPS16-tagged 0x2f009409 hedefine veriyor; bu
    kernel.drv bank-0 YQHX AP-loader'ıyla eşleşti. Dosya açma/bölüm kopyalama
    davranışı M30 decompile'ında doğrulandı; ker_init'in gerçek cihaz açılışında
-   çağrılması, slot 6'nın üst düzey rolü ve sonraki 0xbfc334b0 işlemi açık.
+   çağrılması ve slot 6'nın üst düzey rolü açık. 0xbfc334b0'ın tablo kaynaklı
+   selector/state hazırlığı çözüldü, fakat sabit-ROM tablosu ve 0xbfc06180
+   gövdesi olmadığı için bu adımın işlevi bilinmiyor.
    ROM dönüşlerini sentetik tut ve MMIO adreslerine donanım anlamı atama. İlk
    gözlem:
    docs/evidence/rea-ker-init-2026-11-27/README.md.

@@ -59,9 +59,30 @@ consistent with this behavior but remains only an SDK label.
 
 The loader body confirms that slot 6 selects a compact 4-byte-stride handle
 table entry (the code uses 4-byte stride for slot values 6 and 7, 12-byte
-stride otherwise). The broader meaning of slot 6 and the following
-FUN_bfc334b0 startup work remain open. The loader decompile is static; no
-natural boot or hardware execution was observed.
+stride otherwise). The broader meaning of slot 6 remains open. The loader
+decompile is static; no natural boot or hardware execution was observed.
+
+## Post-manager state selection at 0xbfc334b0
+
+REA recovered the following behavior for the function called after the
+computed manager loader returns:
+
+- It reads a byte at `0x9fc1a491`; if nonzero, it returns immediately. This
+  function does not set that byte.
+- Otherwise it reads an index byte at `0x9fc1a490`, uses it to index bytes in
+  the fixed-ROM table rooted at `0xbfc05bc8`, and computes an 8-bit selector
+  as `(first_table_byte * 8) + second_table_byte`.
+- It stores the selector at `0x9fc1a494` and `0x9fc1a495`, then reads a
+  32-bit word from `0x9fc1a4bc + selector*4` and stores it at
+  `0x9fc1a49c` and `0x9fc1a4ac`.
+- It calls `FUN_bfc33024`, whose recovered body only creates/restores a stack
+  frame and returns, then calls fixed-ROM address `0xbfc06180` via `jalx`.
+
+The fixed-ROM table contents and `0xbfc06180` body are unavailable. The
+selector/state preparation is therefore established at instruction level,
+but its role and the post-manager service effect are unknown. The only
+resolved caller in this mapped member is `FUN_bfc321c8`; Ghidra's reference
+inventory does not prove there are no computed callers elsewhere.
 
 ## Newly reviewed register sequence at 0xbfc3282c
 
