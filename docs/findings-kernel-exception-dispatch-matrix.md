@@ -328,3 +328,38 @@ high-bit value occurs, the selector reads before 0xbfc19974; index 0xff lands
 inside the preceding 8-slot task-record region at 0xbfc19970. Whether that
 alias is intentional or reachable is unresolved. Reproduce with
 bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh.
+
+
+## `ker_init` selector-builder p-code differential
+
+The hash-pinned `ker_init.bin` function at `0xbfc334b0` is MIPS16e. The new
+Ghidra p-code probe executes its real instructions, including the local
+`FUN_bfc33024`, and stops at the absent fixed-ROM service `0xbfc06180`:
+
+```sh
+bash tools/ghidra/run_kernel_init_selector_probe.sh
+```
+
+The six profiles verify that a nonzero state byte at `0x9fc1a491` takes the
+early return without changing the selector/descriptor sentinels. With that
+guard clear, changing the synthetic first ROM lookup from 2 to 3 changes the
+selector from `2*8+3=19` to `3*8+3=27`; keeping the first lookup at 2 while
+changing the second lookup from 3 to 4 changes the selector from 19 to 20.
+Boundary profiles produce `31*8+7=255`, then `32*8+0=256`, which is stored as
+selector byte `0`; the descriptor lookup follows that truncated byte and reads
+the synthetic table entry at index 0. At the fixed-ROM edge the real caller has
+switched from MIPS16e to MIPS32 with RA `0xbfc334f3`; the guard path returns in
+MIPS16e to the synthetic caller RA `0x00700101`.
+Each selected synthetic descriptor word is copied to both `0x9fc1a49c` and
+`0x9fc1a4ac`, while the selector is copied to `0x9fc1a494` and `0x9fc1a495`.
+The runner hash-checks the input and verifies it remains unchanged.
+
+This is a differential execution of the real selector-building caller under
+explicit synthetic state and fixed-ROM bytes. It confirms the table-to-selector
+data flow, byte truncation, mode transition, and early-return guard in the
+extracted instructions. It does not
+recover the missing ROM table, identify the state fields' natural producer,
+establish a natural selector value, execute `0xbfc06180`, or prove device boot
+behavior. In particular, synthetic byte choices must not be read as the real
+selector range. The examined file SHA-256 is
+`f4c62848fb06ccbe6fba4323c4e29e46791c1abb25af648f0518eb0747492ec8`.
