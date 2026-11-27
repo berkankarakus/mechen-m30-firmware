@@ -82,6 +82,12 @@ denemesi anlamına gelmez.
 4. **QEMU kapsamını gerçekçi şekilde genişlet:** sabit exception handler veya
    ROM kanıtı gelirse CP0/stack handoff ve overlay-entry probe'u ekle; bu kanıt
    yokken tam ATJ2127 boot/machine modeline yatırım yapma.
+   REA/Ghidra ayrıca hash-pinned ker_init.bin için 26 MIPS32 prosedür buldu;
+   keşif kapsamı garanti değil ve en az 20'si mevcut notlarda yoktu. İnceleme
+   kuyruğu: 0xbfc3282c register dizisinin kaynağını ve 0xbfc329a0'ın argüman
+   +4 seçimini çöz; RAM-backed p-code'da koşulları ayırt et, ROM dönüşlerini
+   sentetik tut ve MMIO adreslerine donanım anlamı atama. İlk gözlem:
+   docs/evidence/rea-ker-init-2026-11-27/README.md.
 5. **Ses tarafını sınırda tut:** `usound` producer/consumer ve DAC byte
    transferi geçişlerini birlikte trace et; decoder/DSP/ASRC/DAC'ın audible
    etkisi kanıtlanmadan USB-DAC, gapless veya fade-out sonucu çıkarma.
