@@ -487,8 +487,13 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   The function switches on the low 16 bits of an input word, handling
   `0x82/0x84/0x90/0x91/0xb0/0xb1/0xc0/0xc1`; some branches call other
   bank functions or indirect resident pointers. This identifies a stable
-  event-handler body at the pointer target. It does not show who invokes that
-  pointer or whether any branch transfers PCM to the ring consumer. Reproduce
+  event-handler body at the pointer target. In the same four variants,
+  resident `FUN_bfc16548` reads the cell at `0xbfc1658c` and calls through it
+  with `param_1` only when its preceding service call with `(byte(*state+3),
+  param_1, 0, 0x19)` returns zero. The cell is the `0x78c` pointer, so this
+  establishes a conditional resident-to-overlay callback route. The service
+  implementation and the event's producer remain outside the AP; this does
+  not show whether any branch transfers PCM to the ring consumer. Reproduce
   with `python3 tools/ghidra/run_usound_ap_resident_pointer_probe.py
   /path/to/dated-extracted-root`.
 - V SDK has no usound. APP_ID_UDISK=0x12 in SDK (case_type.h:55); config_main.c:80-95 MSG_USB_STICK -> gui_usbconnect -> create APP_ID_UDISK (online_device==0) else MTP.

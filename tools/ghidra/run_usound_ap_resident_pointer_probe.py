@@ -62,6 +62,7 @@ def main() -> None:
             project = temp / f"project-{date}"
             project.mkdir()
             output = temp / f"{date}.c"
+            wrapper_output = temp / f"{date}-resident.c"
             ap = args.extracted_root / date / "fw" / "usound.ap"
             command = [
                 str(args.ghidra), str(project), f"m30usound{date.replace('-', '')}",
@@ -71,6 +72,9 @@ def main() -> None:
                 "-postScript", "LoadAP.java", str(ap),
                 "-postScript", "DumpAt.java", f"0x{entry:08x}", str(output),
                 "containing",
+                "-postScript", "DumpAt.java", "0xbfc16548", str(wrapper_output),
+                "containing",
+                "-postScript", "DumpRefsTo.java", "0xbfc1658c",
             ]
             env = {
                 **os.environ,
@@ -86,13 +90,34 @@ def main() -> None:
                     f"Ghidra failed for {date}: {result.returncode}\n"
                     f"{result.stdout[-3000:]}\n{result.stderr[-1000:]}"
                 )
+            reference = (
+                "REF target=bfc1658c from=bfc16572 type=READ "
+                "function=FUN_bfc16548"
+            )
+            if (
+                reference not in result.stdout
+                or not wrapper_output.is_file()
+            ):
+                refs = "\n".join(
+                    line for line in result.stdout.splitlines()
+                    if "REF " in line or "DumpAt:" in line
+                )
+                raise SystemExit(f"resident pointer xref missing for {date}:\n{refs}")
+            wrapper = wrapper_output.read_text()
+            if not re.search(
+                r"iVar2 = \(\*\w+\)\([^;]*param_1,0,0x19\);\s*"
+                r"if \(iVar2 == 0\) \{\s*\(\*\w*bfc1658c\)\(param_1\);",
+                wrapper,
+            ):
+                raise SystemExit(f"conditional resident callback changed for {date}")
             body = normalized_body(output.read_text(), entry)
             digests[date] = hashlib.sha256(body.encode()).hexdigest()
 
     if set(digests.values()) != {EXPECTED_NORMALIZED_SHA256}:
         raise SystemExit(f"resident handler decompilation differs: {digests}")
     print(
-        "USOUND RESIDENT POINTER PASS variants=4 "
+        "USOUND RESIDENT POINTER PASS variants=4 wrapper=0xbfc16548 "
+        "service-return-0-calls-resident-cell=0xbfc1658c "
         "handler=event-switch-0x82,0x84,0x90,0x91,0xb0,0xb1,0xc0,0xc1 "
         f"normalized-sha256={EXPECTED_NORMALIZED_SHA256}"
     )
