@@ -1,6 +1,6 @@
 # `mmm_mp.al` versus `mmm_pp.al`: module-selection evidence
 
-Static, read-only examination of the extracted stock and community `fw/` trees (99 regular-file members each), the MEngine callsite, and the existing kernel-loader decompile. `VERIFIED` describes observed bytes or a cited decompile; `INFERENCE` describes the likely runtime interpretation; `UNKNOWN` marks a missing link. No firmware was executed or changed.
+Examination of the extracted stock and community `fw/` trees (99 regular-file members each), the MEngine callsite, the kernel-loader decompile, and bounded Ghidra p-code probes. `VERIFIED` describes observed bytes or executed extracted instructions; `INFERENCE` describes the likely runtime interpretation; `UNKNOWN` marks a missing link. No device firmware was run or modified, and no firmware was written to a device.
 
 ## Result
 
@@ -26,6 +26,14 @@ All hashes are SHA-256 of the named files, checked with `shasum -a 256` in this 
 ## Loader boundary
 
 **VERIFIED decompile:** [Kernel bank B0 loader evidence](evidence/kernel-op-table-2026-11-27/kernel-bank-b0-a2-loaders.c) (SHA-256 `dc21dcce8f179ce53f8ec12a2b8e6eed8313d6ecb559729c3779d86215286317`) shows `FUN_00009578` and `FUN_000096a0` accepting a filename parameter, opening it through an indirect service, checking a `0x44`-byte image header, copying declared segments, and recording slot data. The second also compares against `stub.al`. [The kernel finding](findings-kernel-op-table.md#operations-03-the-apcodecimage-loaders-verified-decompile-rom-helpers-inference) treats these as plausible codec/mmm-library operations. **UNKNOWN:** The resident `0xbfc11cc8` body and its exact link to either bank B0 operation are absent, so the MEngine call cannot be assigned a particular kernel operation from this evidence. The host `ResidentDriverLoader` in `tools/emu/driver_loader.py` is explicitly a synthetic materializer and does not resolve firmware path selection.
+
+## P-code probes and dispatch hypothesis
+
+The extracted operation-1 loader at `kernel.drv:0x9578` was executed in Ghidra MIPS16 p-code against hash-pinned `adhifi.al` and `mmm_mp.al`. Both reached the real section-read and BSS-clear call sites. With a synthetic nonzero header-validator return, op1 returned `-1` before section reads, BSS fill, or slot/secondary-table updates. Operation 2 at `0x96a0` was then executed against `mmm_mp.al`; it copied its declared sections and reached BSS clear. A second run supplied the same `mmm_mp.al` bytes under a temporary `stub.al` filename to exercise the equality branch; the compare result was synthetic, while the real instructions wrote the special flag byte. Reproduce with `tools/ghidra/run_kernel_op1_loader_probe.sh` and `tools/ghidra/run_kernel_op2_loader_probe.sh`.
+
+**Tested inference, not dispatch proof:** MEngine passes `("mmm_mp.al", 1, 0, 2)` to `0xbfc11cc8`. The operation table labels entry 2 `LOAD_MMM`, and op2 accepts this `.al` header layout and contains the `stub.al` special case. This makes op2 the strongest current candidate if the ROM service interprets the final argument as the kernel operation index. However, the available M30 code does not expose that ROM dispatcher or establish what the four arguments mean. No direct MEngine-to-op2 edge is proven. The filesystem, validator, compare, fill, and other ROM-helper effects in the p-code probes are synthetic; module entry code and natural device startup were not executed.
+
+The tracked stock, v1.101.11, v1.101.12, v5, and community kernel.drv files have the same SHA-256, so these loader instructions are byte-identical across those inputs. The MEngine caller still needs a ROM body or device-side trace to resolve the dispatch.
 
 ## Commands and bounds
 
