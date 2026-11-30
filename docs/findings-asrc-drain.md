@@ -199,6 +199,14 @@ This dynamic path is separate from the mode-4 track-index callback
 independent static producer at `FUN_40155148`; its visible option label is
 also unresolved.
 
+`bash tools/ghidra/run_music_play_mode_message_probe.sh` separately executes
+`FUN_40614f30` against 20 input-byte/flag combinations in the same hash-pinned
+community `music.ap`. It confirms one send per call with destination `0`, ID
+`0x304`, and payload `input | 0x40` only when the word at `0x9fc15418` has bit
+`0x4000` set. Bit `0x20` alone does not alter this wrapper's payload. The
+resident sender is intercepted and returns synthetically; delivery, receiver
+effects, and product meaning remain outside this result.
+
 ### Dynamic `mengine` handling of `0x304`
 
 `bash tools/ghidra/run_mengine_304_handler_probe.sh` executes the real

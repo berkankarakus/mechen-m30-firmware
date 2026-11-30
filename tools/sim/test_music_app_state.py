@@ -4,9 +4,11 @@ from tools.sim.music_app_state import (
     FMENGINE_APP_ID,
     MANAGER_APP_ID,
     MANAGER_STATE_MESSAGE,
+    MUSIC_PLAY_MODE_MESSAGE,
     MusicAppStateBytes,
     apply_music_app_state_update,
     manager_message_request,
+    play_mode_message_request,
 )
 
 
@@ -58,6 +60,25 @@ class MusicAppStateTests(unittest.TestCase):
                 )
 
                 self.assertIsNone(request)
+
+    def test_play_mode_message_only_adds_force_bit_for_flag_0x4000(self):
+        base = play_mode_message_request(0x10, 0)
+        unrelated_flag = play_mode_message_request(0x10, 0x20)
+        forced = play_mode_message_request(0x10, 0x4000)
+        existing_bit = play_mode_message_request(0x40, 0x4000)
+
+        self.assertEqual(base.message_id, MUSIC_PLAY_MODE_MESSAGE)
+        self.assertEqual(base.payload_byte, 0x10)
+        self.assertEqual(unrelated_flag.payload_byte, 0x10)
+        self.assertEqual(forced.payload_byte, 0x50)
+        self.assertEqual(existing_bit.payload_byte, 0x40)
+
+    def test_play_mode_message_rejects_values_outside_encoded_widths(self):
+        with self.assertRaises(ValueError):
+            play_mode_message_request(0x100, 0)
+
+        with self.assertRaises(ValueError):
+            play_mode_message_request(0, -1)
 
     def test_state_bytes_and_arguments_are_validated(self):
         with self.assertRaises(ValueError):
