@@ -148,6 +148,19 @@ Bank A6 of `kernel.drv`, decompiled and executed with
   `(stack base + 0xc0) & 0x3ffff` per id (a guard limit, INFERENCE). The id
   lookup `0xbfc196d0` is outside every corpus segment (UNKNOWN).
 
+Caller-level probe: `manager.ap` `FUN_7f016230` is hash-pinned by
+`tools/ghidra/run_manager_task_registration_probe.sh`. With successful synthetic
+resource/kernel returns, its real p-code builds the stack record
+`{entry=0x7f016201, argument=param_1, stack_top=param_2[2],
+size=param_2[1]}`, then calls op `0x4a` with id `param_2[0]` and the acquired
+resource handle as flags. With a synthetic negative op-`0x4a` return, the code
+releases the resource (resource selector `0x11`) and calls op `0x34` to unlock
+the scheduler. On the successful path this caller returns without an op-`0x34`
+call (VERIFIED control flow); whether the kernel task-registration service
+changes scheduler state or schedules before returning is UNKNOWN. The resource
+service, scheduler operations and task-create result are synthetic, and the
+registered callback is never executed by the probe.
+
 Consequence (VERIFIED in kernel code, dispatcher link INFERENCE): `config.ap`
 `FUN_40dd5034` creates id 3; both `mmm_mp.al` and `mmm_pp.al`
 `FUN_68012d00` attach id 3 and store the same pointer at context `+0x9c`.
