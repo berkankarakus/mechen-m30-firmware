@@ -81,6 +81,12 @@ def apply_numeric_menu_event(
     the result can pass that limit. Decrement checks the row's minimum. The
     update callback receives the signed low byte after increments in all three
     modes, and after decrements only in modes 0 and 1.
+
+    Community decompiles show mode 1 at music.ap ``FUN_40414c00`` and
+    setting.ap ``FUN_40214c00``, plus mode 2 at setting.ap ``FUN_402d4c60``.
+    A raw literal scan found the same target locations in stock AP images. This
+    list records confirmed callers, not an exhaustive claim about computed
+    call targets.
     """
     if event_code == NUMERIC_CANCEL_EVENT:
         return NumericMenuEventResult(value, value, 0, None, NUMERIC_CANCEL_RETURN)
