@@ -3,6 +3,8 @@ import unittest
 from tools.sim.shared_event_decoder import (
     EventDecodeResult,
     MAINMENU_EQ_EVENT_MAP,
+    MAINMENU_LOCAL_EVENT_MAPS_BY_ADDRESS,
+    SHARED_EVENT_MAPS_BY_ADDRESS,
     SHARED_FALLBACK_EVENT_MAP,
     decode_shared_event,
 )
@@ -21,6 +23,110 @@ def record(event_type, event_mask, output_code):
 
 
 class SharedEventDecoderTests(unittest.TestCase):
+    def test_recovered_mainmenu_event_maps_decode_each_record(self):
+        expected_records = {
+            0x48554618: (
+                (0x02, 0x3800, 0x2001),
+                (0x0B, 0x2000, 0x2001),
+                (0x03, 0x3800, 0x2002),
+                (0x0A, 0x2000, 0x2002),
+                (0x07, 0x0400, 0x2003),
+                (0x80, 0x0400, 0x2004),
+            ),
+            0x48554680: ((0x04, 0x0400, 0x0000),),
+            0x4855468C: (
+                (0x02, 0x3800, 0x2602),
+                (0x0B, 0x2000, 0x2601),
+                (0x03, 0x3800, 0x2601),
+                (0x0A, 0x2000, 0x2602),
+                (0x07, 0x0400, 0x2603),
+                (0x80, 0x0400, 0x2604),
+                (0x80, 0x1000, 0x0108),
+            ),
+            0x485546BC: (
+                (0x01, 0x0400, 0x2901),
+                (0x03, 0x3800, 0x2903),
+                (0x0A, 0x2000, 0x2904),
+                (0x02, 0x3800, 0x2904),
+                (0x0B, 0x2000, 0x2903),
+                (0x07, 0x0400, 0x2905),
+                (0x80, 0x0400, 0x2906),
+            ),
+            0x485546EC: (),
+            0x485546F4: (
+                (0x02, 0x3800, 0x2A02),
+                (0x03, 0x3800, 0x2A01),
+                (0x80, 0x0400, 0x2A07),
+                (0x07, 0x0400, 0x2A07),
+            ),
+            0x48554714: (
+                (0x02, 0x3800, 0x2001),
+                (0x0B, 0x2000, 0x2001),
+                (0x03, 0x3800, 0x2002),
+                (0x0A, 0x2000, 0x2002),
+                (0x07, 0x0400, 0x2003),
+                (0x80, 0x0400, 0x2004),
+                (0x81, 0x1000, 0x0000),
+                (0x7F, 0x3F00, 0x0000),
+                (0x04, 0x0400, 0x0000),
+            ),
+            0x48554750: (
+                (0x05, 0x3800, 0x2501),
+                (0x0B, 0x2000, 0x2501),
+                (0x06, 0x3800, 0x2502),
+                (0x0A, 0x2000, 0x2502),
+                (0x01, 0x0400, 0x2504),
+                (0x07, 0x0400, 0x2504),
+                (0x80, 0x0400, 0x2504),
+                (0x04, 0x1800, 0x0000),
+            ),
+            0x40055004: (
+                (0x02, 0x2800, 0x2C02),
+                (0x0A, 0x2000, 0x2C02),
+                (0x03, 0x2800, 0x2C01),
+                (0x0B, 0x2000, 0x2C01),
+                (0x07, 0x0400, 0x2C03),
+                (0x80, 0x0400, 0x2C05),
+            ),
+        }
+
+        all_tables = {
+            **SHARED_EVENT_MAPS_BY_ADDRESS,
+            **MAINMENU_LOCAL_EVENT_MAPS_BY_ADDRESS,
+        }
+
+        self.assertEqual(set(all_tables), set(expected_records))
+
+        for address, records in expected_records.items():
+            table = all_tables[address]
+            with self.subTest(table_address=hex(address)):
+                for event_type, event_mask, expected_code in records:
+                    result = decode_shared_event(
+                        descriptor(event_type, event_mask),
+                        0x5555,
+                        table,
+                    )
+                    expected_result = (
+                        EventDecodeResult(1, expected_code)
+                        if expected_code != 0
+                        else EventDecodeResult(0, 0)
+                    )
+
+                    self.assertEqual(result, expected_result)
+
+                self.assertTrue(table.endswith(b"\x00\x00\x00\x00\x00\x00"))
+
+        self.assertEqual(
+            SHARED_EVENT_MAPS_BY_ADDRESS[0x485546EC],
+            b"\x00\x00\x00\x00\x00\x00",
+        )
+        empty_table_result = decode_shared_event(
+            descriptor(0x7F, 0x0100),
+            0x5555,
+            SHARED_EVENT_MAPS_BY_ADDRESS[0x485546EC],
+        )
+        self.assertEqual(empty_table_result, EventDecodeResult(1, 0x0024))
+
     def test_mainmenu_eq_event_table_maps_all_seven_recovered_records(self):
         cases = (
             (0x01, 0x0400, 0x2901),
