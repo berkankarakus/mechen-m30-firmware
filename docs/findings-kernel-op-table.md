@@ -161,6 +161,20 @@ changes scheduler state or schedules before returning is UNKNOWN. The resource
 service, scheduler operations and task-create result are synthetic, and the
 registered callback is never executed by the probe.
 
+Peripheral caller probes: `usound.ap`
+(`e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf`) and
+`udisk.ap` (`a7c5a1fe9b73601bfad849fc71cff7f5c919b39f740e92d5e1864435f0c1cae4`)
+each contain a small helper at `0x487146bc` and
+`0x486d46bc`, respectively. Their real p-code builds a task record with the
+local callback (`0x487145c5` / `0x486d45c5`), `param_1 & 0xff`, stack top
+`0x9fc1cd00`, and size `0x280`, then issues op `0x4a` with id `4` and flags
+`0xff`. `tools/ghidra/run_peripheral_task_registration_probe.sh` hash-checks
+both APs and verifies four input values per helper. The kernel return is
+synthetic and the callbacks are not executed. Whether these helpers are reached
+in normal app startup remains UNKNOWN; the static `li a3,0x4a` scan found no
+other app-specific sites in `browser.ap`, `upgrade.ap`, or `playlist.ap`, but
+shared resident code and computed calls limit that negative result.
+
 Consequence (VERIFIED in kernel code, dispatcher link INFERENCE): `config.ap`
 `FUN_40dd5034` creates id 3; both `mmm_mp.al` and `mmm_pp.al`
 `FUN_68012d00` attach id 3 and store the same pointer at context `+0x9c`.
