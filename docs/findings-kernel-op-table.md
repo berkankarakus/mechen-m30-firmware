@@ -299,8 +299,57 @@ Not established (INFERENCE overall): that no other code rewrites the flash
 blocks between `config.ap`'s save and MEngine's read, that the ROM
 `VM_READ`/`VM_WRITE` round-trip preserves the image, the identity of
 `FUN_60191080(1, 3, ptr)` in `_play` (target outside the mapped banks), and the
-meaning of the `0x9fc1a1c8` byte. Device observation or a p-code run of both
-init paths is needed. No claim about the audible effect of any DSP.
+semantic name of the `0x9fc1a1c8` byte. Its writer and one consumer path are now
+identified below. Device observation is still needed for the runtime value and
+any DSP/audio effect.
+
+## Music-app state byte and manager message `0x204`
+
+Inputs: community `music.ap` SHA-256
+`662e379602707a9c4b0dcd6b94b591dd77c2b5f7a557fcb03b8c2a5c9b1baac3` and
+`manager.ap` SHA-256
+`d94d2406d5e88efee1ffacff2d399ce7d865410ac7458efdb9f185eae359af7a`.
+The decompiles and pool resolutions are static M30 evidence; no device run was
+made.
+
+- **VERIFIED, M30 code:** music `FUN_48414600` has a literal pool entry at
+  `0x484146f4` containing `0x9fc1a1c8`. For `param_1 <= 0x12`, `param_2 == 0`
+  leaves byte `0x9fc1a1c8` untouched; `param_2 == 1` writes zero to
+  `0x9fc1a1ca`; for other `param_2` values it writes byte 0 as 1 when
+  `param_1 == 0x0d`, 2 when `param_1 == 0x0e`, and 0 otherwise. Larger
+  `param_1` returns before these writes. The numeric arguments are preserved
+  here without assigning undocumented semantic names.
+- **VERIFIED, M30 code:** `FUN_40094d10` reads byte `0x9fc1a1c8`.
+  `FUN_40094dd4` sends message `0x204` with second byte `0x0e` to app id 8 only
+  when that byte equals 2. It does so through `FUN_48494678`; that helper
+  resolves the target app record and calls the resident queue boundary with
+  selector `0x18`.
+- **VERIFIED, M30 code:** manager app id 8's `FUN_7f196200` dispatches by
+  `message_id - 0x201`; case 3 therefore handles `0x204`. It either writes
+  response byte 1 immediately when its state byte at `base + 0x18` is zero, or
+  sends event `0x102`, polls a service until it returns a non-`0x0f` status,
+  then writes response byte 1. The meaning of the request and response fields
+  remains unknown.
+- **INFERENCE only:** app ids `0x0d` and `0x0e` correspond to MEngine and
+  FMEngine according to the extracted manager app-name table. The state values
+  and handoff shape are consistent with tracking an engine transition, but
+  that semantic label is not established by these instructions.
+- **SDK corroboration only:** PD196 labels kernel selector `0x18` `MQ_SEND`.
+  M30's helper call shape and manager consumer support a queue-send reading;
+  the ROM dispatcher itself is unavailable, so the SDK name is not treated as
+  an independent M30 identity.
+
+The static decompiles are retained in
+[`music-state-and-manager-message.c`](evidence/kernel-op-table-2026-11-27/music-state-and-manager-message.c).
+The manager function is also in
+[`manager-functions.c`](evidence/playlist-param-index-2026-11-24/manager-functions.c).
+The host model in `tools/sim/music_app_state.py` mirrors only the two state-byte
+writes and outgoing message request described above; it deliberately does not
+name the state or claim queue delivery. Its tests are in
+`tools/sim/test_music_app_state.py`.
+`0x304` is a separate MEngine state-update message, dynamically covered in
+[`findings-asrc-drain.md`](findings-asrc-drain.md#dynamic-0x304-producer-payload);
+its payload must not be conflated with this `0x204` handoff.
 
 ## Media-library slots 0x40..0x43 (INFERENCE, halfword scan of the stubs)
 

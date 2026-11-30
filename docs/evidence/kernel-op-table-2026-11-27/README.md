@@ -27,6 +27,7 @@ function boundaries and show unresolved registers.
 | [`mmm_mp-dsp-start.c`](mmm_mp-dsp-start.c) | `mmm_mp.al` `FUN_68312d00`, the PLAY-time DSP start | `04da0074d48397f1b05feac7aab16192c8ecefc9ba601e0a6b3fa7b15b999d91` |
 | [`mengine-builder-and-0x303-handler.c`](mengine-builder-and-0x303-handler.c) | `mengine.ap` `FUN_601d0d58` and `FUN_601d0f30` | `04d171d033d071c57deae7af9d2847d1601d6c62c224d1ac6c284dec3821fe0a` |
 | [`music-start-eq.c`](music-start-eq.c) | `music.ap` `FUN_40094dd4`, `FUN_40094d10`, `FUN_40094d4c` and neighbors | `c2dfd097d92d39c3d31e42e660a680cbcd5a8ad9ac297d9dd22ef35694b7db99` |
+| [`music-state-and-manager-message.c`](music-state-and-manager-message.c) | `music.ap` state-byte writer and app-queue helper | `5ab1680ca7485c69fabfaa993e568aacebf8aa3f7430af5bc99f524efb1b1d73` |
 
 ## Reproduction
 
@@ -38,3 +39,14 @@ bash tools/ghidra/run_config_to_mengine_dae_chain_probe.sh
 
 `tools/ghidra/CallersOf.java`, `FindA3Ops.java`, `FindImm.java` and
 `FindImmStore.java` were used to find call sites and immediates.
+
+For the music state-byte and `0x204` finding, map the hash-matching community
+`music.ap` and decompile `0x48414600`, `0x40094d10`, `0x40094dd4`,
+`0x48494640` and `0x48494678`. Resolve pool address `0x484146f4` to
+`0x9fc1a1c8` and the queue-call pool at `0x48494754` to `0xbfc16409`. In the
+hash-matching community `manager.ap`, decompile `0x7f196200`; its switch uses
+`message_id - 0x201`, so case 3 is message `0x204`. The queue-service and
+manager event/status helpers are not executed by this static check.
+`ScanPointerUsers.java 0x9fc1a1c8` can locate decompiled functions that refer
+to the state address through a literal pool; a match is a candidate reference,
+not proof that the function writes the target.
