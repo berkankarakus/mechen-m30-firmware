@@ -40,4 +40,4 @@ if ! grep -Fq 'MENGINE PLAY ORDER P-CODE PASS' "$WORK/run.log"; then
   exit 1
 fi
 
-grep -E 'MENGINE PLAY (CALL|ORDER)' "$WORK/run.log"
+grep -E 'MENGINE (PLAY (CALL|ORDER)|MODE CALLBACK)' "$WORK/run.log"

@@ -61,6 +61,8 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
             .setWrite(true);
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> events = new ArrayList<>();
+        long modeCallbackReturn = -1;
+        boolean modeCallbackReturned = false;
         try {
             emulator.registerCallOtherCallback("setISAMode", new BreakCallBack() {
                 @Override public boolean pcodeCallback(PcodeOpRaw op) { return true; }
@@ -68,6 +70,7 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             putWord(emulator, SHM_CELL, SHARED);
             putWord(emulator, 0x9fc15c0cL, 0x12345678L);
+            emulator.writeMemory(addr(0x9fc1a1cdL), new byte[] {(byte)0xa0});
             emulator.writeMemory(addr(SETTINGS + 0x18), new byte[] {1});
             emulator.writeMemory(addr(LOCAL + 2), new byte[] {1});
             emulator.writeMemory(addr(SELECTOR), new byte[] {1});
@@ -83,10 +86,35 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                     returned = true;
                     break;
                 }
-                if (pc == PREPARE || pc == MODE_CALLBACK) {
-                    events.add(pc == PREPARE ? "prepare" : "mode-callback");
+                if (modeCallbackReturn == pc) {
+                    int stateByte = emulator.readMemory(addr(0x9fc1a1cdL), 1)[0] & 0xff;
+                    require(stateByte == 0xa3,
+                        String.format("mode callback did not preserve high nibble: 0x%02x", stateByte));
+                    println(String.format(
+                        "MENGINE MODE CALLBACK RETURN ra=0x%08x state+5=0x%02x",
+                        modeCallbackReturn,
+                        stateByte));
+                    modeCallbackReturned = true;
+                    modeCallbackReturn = -1;
+                }
+                if (pc == PREPARE) {
+                    events.add("prepare");
                     returnFromStub(emulator, 1);
                     continue;
+                }
+                if (pc == MODE_CALLBACK) {
+                    events.add("mode-callback");
+                    require(reg(emulator, "a0") == 1 && reg(emulator, "a1") == 3
+                            && reg(emulator, "a2") == 0x60150d79L,
+                        "unexpected real mode callback arguments");
+                    modeCallbackReturn = reg(emulator, "ra") & ~1L;
+                    println(String.format(
+                        "MENGINE MODE CALLBACK ENTRY args=%08x,%08x,%08x,%08x return=0x%08x",
+                        reg(emulator, "a0"),
+                        reg(emulator, "a1"),
+                        reg(emulator, "a2"),
+                        reg(emulator, "a3"),
+                        modeCallbackReturn));
                 }
                 if (pc == COPY) {
                     long dst = reg(emulator, "a0");
@@ -138,11 +166,12 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                 }
             }
             require(returned, "_play did not return");
+            require(modeCallbackReturned, "real mode callback did not return to _play");
             require(events.equals(List.of("prepare", "mode-callback", "shared-copy",
                     "attach-id3", "command-1f", "command-02", "command-19")),
                 "unexpected _play event order: " + events);
             println("MENGINE PLAY ORDER P-CODE PASS events=" + events
-                + " synthetic=prepare,mode-callback,memcpy,SHM-attach,mmm-command");
+                + " real=mode-callback synthetic=prepare,memcpy,SHM-attach,mmm-command");
         } finally {
             emulator.dispose();
         }
