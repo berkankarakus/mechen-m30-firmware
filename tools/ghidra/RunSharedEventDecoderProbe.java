@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 
-/** Execute the shared M30 event decoder with the extracted EQ and fallback tables. */
+/** Execute the shared M30 event decoder and verify recovered mainmenu event maps. */
 public class RunSharedEventDecoderProbe extends GhidraScript {
     private static final long ENTRY = 0x485547ecL;
     private static final long CALLER_TABLE = 0x485546bcL;
@@ -33,6 +33,69 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
     private static final String EXPECTED_FALLBACK_TABLE =
         "7f00003f2400050000042100060000042100090000180222080000180122800000100801"
             + "000000000000";
+    private static final long[] EXPECTED_TABLE_ADDRESSES = {
+        0x48554618L,
+        0x48554680L,
+        0x4855468cL,
+        0x485546bcL,
+        0x485546ecL,
+        0x485546f4L,
+        0x48554714L,
+        0x48554750L,
+        0x40055004L
+    };
+    private static final String[] EXPECTED_TABLE_BYTES = {
+        "0200003801200b00002001200300003802200a0000200220070000040320"
+            + "800000040420000000000000",
+        "040000040000000000000000",
+        "0200003802260b00002001260300003801260a0000200226070000040326"
+            + "800000040426800000100801000000000000",
+        EXPECTED_CALLER_TABLE,
+        "000000000000",
+        "02000038022a03000038012a80000004072a07000004072a000000000000",
+        "020000380120"
+            + "0b0000200120"
+            + "030000380220"
+            + "0a0000200220"
+            + "070000040320"
+            + "800000040420"
+            + "810000100000"
+            + "7f00003f0000"
+            + "040000040000"
+            + "000000000000",
+        "0500003801250b00002001250600003802250a0000200225010000040425"
+            + "0700000404258000000404250400001800000000000000",
+        "02000028022c0a000020022c03000028012c0b000020012c07000004032c"
+            + "80000004052c000000000000"
+    };
+    private static final long[] EXPECTED_TABLE_POINTER_LOCATIONS = {
+        0x40d94d5cL,
+        0x40c94d7cL,
+        0x40154f28L,
+        0x40054fccL,
+        0x40d54f14L,
+        0x48b147a8L,
+        0x489146c0L,
+        0x48a5480cL,
+        0x48ad4798L,
+        0x48954820L,
+        0x401552fcL,
+        0x40c14fe0L
+    };
+    private static final long[] EXPECTED_TABLE_POINTER_TARGETS = {
+        0x485546f4L,
+        0x4855468cL,
+        0x485546bcL,
+        0x40055004L,
+        0x485546bcL,
+        0x48554714L,
+        0x48554680L,
+        0x48554750L,
+        0x48554618L,
+        0x485546ecL,
+        0x485546bcL,
+        0x4855468cL
+    };
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -89,6 +152,21 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
         require(Arrays.equals(readProgramBytes(FALLBACK_TABLE, EXPECTED_FALLBACK_TABLE.length() / 2),
                 HexFormat.of().parseHex(EXPECTED_FALLBACK_TABLE)),
             "shared fallback event table bytes changed");
+
+        for (int index = 0; index < EXPECTED_TABLE_ADDRESSES.length; index++) {
+            byte[] expected = HexFormat.of().parseHex(EXPECTED_TABLE_BYTES[index]);
+            require(Arrays.equals(
+                    readProgramBytes(EXPECTED_TABLE_ADDRESSES[index], expected.length),
+                    expected),
+                String.format("event table bytes changed at 0x%08x", EXPECTED_TABLE_ADDRESSES[index]));
+        }
+
+        for (int index = 0; index < EXPECTED_TABLE_POINTER_LOCATIONS.length; index++) {
+            long location = EXPECTED_TABLE_POINTER_LOCATIONS[index];
+            long expectedTarget = EXPECTED_TABLE_POINTER_TARGETS[index];
+            require(readWord(memory, location) == expectedTarget,
+                String.format("event table pointer changed at 0x%08x", location));
+        }
     }
 
     private void mapRam(Memory memory) throws Exception {
@@ -236,6 +314,7 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
 
             println("SHARED EVENT DECODER P-CODE PASS entry=0x485547ec "
                 + "real_mips16=true caller_table=7 fallback_table=6 "
+                + "mainmenu_tables=8 local_tables=1 table_pointers=12 "
                 + "synthetic_ram=1 external_services=none");
         }
         finally {
