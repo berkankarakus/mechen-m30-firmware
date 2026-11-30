@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 PREVIOUS_SELECTION_EVENT = 0x2001
 NEXT_SELECTION_EVENT = 0x2002
+NUMERIC_INCREMENT_EVENT = 0x2501
+NUMERIC_DECREMENT_EVENT = 0x2502
 
 
 @dataclass(frozen=True)
@@ -48,3 +50,88 @@ def apply_wrapped_selection_event(
         refresh_flag=1,
         return_code=0,
     )
+
+
+@dataclass(frozen=True)
+class NumericMenuEventResult:
+    value_before: int
+    value_after: int
+    refresh_flag: int
+    update_callback_value: int | None
+    return_code: int
+
+
+def apply_numeric_menu_event(
+    event_code: int,
+    mode: int,
+    value: int,
+    minimum: int,
+    maximum: int,
+    step: int,
+    shared_limit: int,
+) -> NumericMenuEventResult | None:
+    """Model the measured 0x2501/0x2502 state writes from mainmenu.ap.
+
+    Increment uses the shared byte limit in modes 0 and 2, and the row's
+    maximum in mode 1. It checks the current value before adding one step, so
+    the result can pass that limit. Decrement checks the row's minimum. The
+    update callback receives the signed low byte after increments in all three
+    modes, and after decrements only in modes 0 and 1.
+    """
+    if event_code not in (NUMERIC_INCREMENT_EVENT, NUMERIC_DECREMENT_EVENT):
+        return None
+
+    if mode not in (0, 1, 2):
+        raise ValueError("mode must be one of the observed values 0, 1, or 2")
+
+    for field_name, field_value in (
+        ("value", value),
+        ("minimum", minimum),
+        ("maximum", maximum),
+        ("step", step),
+    ):
+        if not -0x8000 <= field_value <= 0x7FFF:
+            raise ValueError(f"{field_name} must fit a signed 16-bit value")
+
+    if not 0 <= shared_limit <= 0xFF:
+        raise ValueError("shared_limit must fit an unsigned byte")
+
+    value_after = value
+    update_callback_value = None
+    changed = False
+
+    if event_code == NUMERIC_INCREMENT_EVENT:
+        upper_limit = maximum if mode == 1 else shared_limit
+        if value < upper_limit:
+            value_after = _signed_short(value + step)
+            update_callback_value = _signed_byte(value_after)
+            changed = True
+    elif value > minimum:
+        value_after = _signed_short(value - step)
+        if mode in (0, 1):
+            update_callback_value = _signed_byte(value_after)
+        changed = True
+
+    return NumericMenuEventResult(
+        value_before=value,
+        value_after=value_after,
+        refresh_flag=1 if changed else 0,
+        update_callback_value=update_callback_value,
+        return_code=0,
+    )
+
+
+def _signed_short(value: int) -> int:
+    value &= 0xFFFF
+    if value >= 0x8000:
+        value -= 0x10000
+
+    return value
+
+
+def _signed_byte(value: int) -> int:
+    value &= 0xFF
+    if value >= 0x80:
+        value -= 0x100
+
+    return value

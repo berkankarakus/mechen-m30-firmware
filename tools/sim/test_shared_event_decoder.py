@@ -10,9 +10,13 @@ from tools.sim.shared_event_decoder import (
     decode_shared_event,
 )
 from tools.sim.menu_selection_events import (
+    NUMERIC_DECREMENT_EVENT,
+    NUMERIC_INCREMENT_EVENT,
     NEXT_SELECTION_EVENT,
     PREVIOUS_SELECTION_EVENT,
+    NumericMenuEventResult,
     SelectionEventResult,
+    apply_numeric_menu_event,
     apply_wrapped_selection_event,
 )
 
@@ -30,6 +34,73 @@ def record(event_type, event_mask, output_code):
 
 
 class SharedEventDecoderTests(unittest.TestCase):
+    def test_numeric_menu_event_map_updates_value_and_reports_callback(self):
+        table = SHARED_EVENT_MAPS_BY_ADDRESS[0x48554750]
+        cases = (
+            (0x05, 0x0800, NUMERIC_INCREMENT_EVENT),
+            (0x0B, 0x2000, NUMERIC_INCREMENT_EVENT),
+            (0x06, 0x0800, NUMERIC_DECREMENT_EVENT),
+            (0x0A, 0x2000, NUMERIC_DECREMENT_EVENT),
+        )
+
+        for event_type, event_mask, expected_code in cases:
+            with self.subTest(event_type=event_type, event_mask=event_mask):
+                decoded = decode_shared_event(
+                    descriptor(event_type, event_mask),
+                    0,
+                    table,
+                )
+                self.assertEqual(decoded.output_code, expected_code)
+
+                transition = apply_numeric_menu_event(
+                    decoded.output_code,
+                    mode=0,
+                    value=8,
+                    minimum=2,
+                    maximum=12,
+                    step=3,
+                    shared_limit=10,
+                )
+
+                expected_value = 11 if expected_code == NUMERIC_INCREMENT_EVENT else 5
+                self.assertEqual(
+                    transition,
+                    NumericMenuEventResult(8, expected_value, 1, expected_value, 0),
+                )
+
+    def test_numeric_menu_modes_select_bounds_and_update_callbacks(self):
+        mode_zero = apply_numeric_menu_event(0x2501, 0, 8, 2, 12, 3, 10)
+        mode_one = apply_numeric_menu_event(0x2501, 1, 11, 2, 12, 3, 10)
+        mode_two_decrement = apply_numeric_menu_event(0x2502, 2, 8, 2, 12, 3, 10)
+
+        self.assertEqual(mode_zero.value_after, 11)
+        self.assertEqual(mode_zero.update_callback_value, 11)
+        self.assertEqual(mode_one.value_after, 14)
+        self.assertEqual(mode_one.update_callback_value, 14)
+        self.assertEqual(mode_two_decrement.value_after, 5)
+        self.assertIsNone(mode_two_decrement.update_callback_value)
+
+    def test_numeric_menu_events_stop_at_the_observed_current_value_limits(self):
+        increment_at_shared_limit = apply_numeric_menu_event(0x2501, 0, 10, 2, 12, 3, 10)
+        increment_at_row_limit = apply_numeric_menu_event(0x2501, 1, 12, 2, 12, 3, 10)
+        decrement_at_minimum = apply_numeric_menu_event(0x2502, 0, 2, 2, 12, 3, 10)
+
+        self.assertEqual(increment_at_shared_limit.value_after, 10)
+        self.assertEqual(increment_at_shared_limit.refresh_flag, 0)
+        self.assertEqual(increment_at_row_limit.value_after, 12)
+        self.assertEqual(increment_at_row_limit.refresh_flag, 0)
+        self.assertEqual(decrement_at_minimum.value_after, 2)
+        self.assertEqual(decrement_at_minimum.refresh_flag, 0)
+
+    def test_numeric_menu_model_rejects_unmeasured_modes_and_ignores_other_codes(self):
+        self.assertIsNone(apply_numeric_menu_event(0x2503, 0, 1, 0, 5, 1, 5))
+
+        with self.assertRaises(ValueError):
+            apply_numeric_menu_event(0x2501, 3, 1, 0, 5, 1, 5)
+
+        with self.assertRaises(ValueError):
+            apply_numeric_menu_event(0x2501, 0, 1, 0, 5, 1, 256)
+
     def test_recovered_list_navigation_codes_update_index_and_wrap(self):
         table_addresses = (0x48554618, 0x48554714)
         cases = (
