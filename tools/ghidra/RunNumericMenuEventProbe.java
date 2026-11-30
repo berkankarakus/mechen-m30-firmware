@@ -257,9 +257,11 @@ public class RunNumericMenuEventProbe extends GhidraScript {
             verify(2, 0x2501, 8, 11, 1, 1, 0);
             verify(2, 0x2501, 10, 10, 0, 0, 0);
             verify(2, 0x2502, 8, 5, 1, 0, 0);
+            verify(0, 0x2503, 8, 8, 0, 0, -0x7fef);
+            verify(0, 0x2504, 8, 8, 0, 0, -0x7fec);
 
             println("NUMERIC MENU EVENT P-CODE PASS "
-                + "real_mips16=true modes=0,1,2 events=0x2501,0x2502 "
+                + "real_mips16=true modes=0,1,2 events=0x2501..0x2504 "
                 + "synthetic=event-input,ui-callbacks,ram");
         }
         finally {

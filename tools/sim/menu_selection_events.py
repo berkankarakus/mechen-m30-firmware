@@ -1,4 +1,4 @@
-"""Verified index-state changes from the M30 shared menu event handlers."""
+"""State-only models for measured M30 shared menu event handlers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ PREVIOUS_SELECTION_EVENT = 0x2001
 NEXT_SELECTION_EVENT = 0x2002
 NUMERIC_INCREMENT_EVENT = 0x2501
 NUMERIC_DECREMENT_EVENT = 0x2502
+NUMERIC_CANCEL_EVENT = 0x2503
+NUMERIC_ACCEPT_EVENT = 0x2504
+NUMERIC_CANCEL_RETURN = -0x7FEF
+NUMERIC_ACCEPT_RETURN = -0x7FEC
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,12 @@ def apply_numeric_menu_event(
     update callback receives the signed low byte after increments in all three
     modes, and after decrements only in modes 0 and 1.
     """
+    if event_code == NUMERIC_CANCEL_EVENT:
+        return NumericMenuEventResult(value, value, 0, None, NUMERIC_CANCEL_RETURN)
+
+    if event_code == NUMERIC_ACCEPT_EVENT:
+        return NumericMenuEventResult(value, value, 0, None, NUMERIC_ACCEPT_RETURN)
+
     if event_code not in (NUMERIC_INCREMENT_EVENT, NUMERIC_DECREMENT_EVENT):
         return None
 

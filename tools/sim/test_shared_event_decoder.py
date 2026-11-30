@@ -12,6 +12,8 @@ from tools.sim.shared_event_decoder import (
 from tools.sim.menu_selection_events import (
     NUMERIC_DECREMENT_EVENT,
     NUMERIC_INCREMENT_EVENT,
+    NUMERIC_ACCEPT_RETURN,
+    NUMERIC_CANCEL_RETURN,
     NEXT_SELECTION_EVENT,
     PREVIOUS_SELECTION_EVENT,
     NumericMenuEventResult,
@@ -80,6 +82,15 @@ class SharedEventDecoderTests(unittest.TestCase):
         self.assertEqual(mode_two_decrement.value_after, 5)
         self.assertIsNone(mode_two_decrement.update_callback_value)
 
+    def test_numeric_menu_accept_and_cancel_events_return_distinct_status_codes(self):
+        accepted = apply_numeric_menu_event(0x2504, 0, 8, 2, 12, 3, 10)
+        cancelled = apply_numeric_menu_event(0x2503, 0, 8, 2, 12, 3, 10)
+
+        self.assertEqual(accepted.value_after, 8)
+        self.assertEqual(accepted.return_code, NUMERIC_ACCEPT_RETURN)
+        self.assertEqual(cancelled.value_after, 8)
+        self.assertEqual(cancelled.return_code, NUMERIC_CANCEL_RETURN)
+
     def test_numeric_menu_events_stop_at_the_observed_current_value_limits(self):
         increment_at_shared_limit = apply_numeric_menu_event(0x2501, 0, 10, 2, 12, 3, 10)
         increment_at_row_limit = apply_numeric_menu_event(0x2501, 1, 12, 2, 12, 3, 10)
@@ -93,7 +104,7 @@ class SharedEventDecoderTests(unittest.TestCase):
         self.assertEqual(decrement_at_minimum.refresh_flag, 0)
 
     def test_numeric_menu_model_rejects_unmeasured_modes_and_ignores_other_codes(self):
-        self.assertIsNone(apply_numeric_menu_event(0x2503, 0, 1, 0, 5, 1, 5))
+        self.assertIsNone(apply_numeric_menu_event(0x2505, 0, 1, 0, 5, 1, 5))
 
         with self.assertRaises(ValueError):
             apply_numeric_menu_event(0x2501, 3, 1, 0, 5, 1, 5)
