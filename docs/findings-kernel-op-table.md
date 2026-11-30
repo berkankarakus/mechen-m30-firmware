@@ -175,9 +175,33 @@ in normal app startup remains UNKNOWN; the static `li a3,0x4a` scan found no
 other app-specific sites in `browser.ap`, `upgrade.ap`, or `playlist.ap`, but
 shared resident code and computed calls limit that negative result.
 
+Applet task inventory (`LoadAP.java` + `FindA3Ops.java` + `DumpAt.java`,
+community images; hashes below) found four more op-`0x4a` initializers. Each
+passes id `3`, flags `0xff`, and a context pointer as the task argument:
+
+| Module / SHA-256 | Initializer | Task entry | Stack top | Size |
+| --- | --- | --- | --- | ---: |
+| `mmm_mp.al` `57b541ad791637e30135db6c114da98d5680b5f0907ffabf74bf57fa4977a199` | `FUN_68052d00` | `FUN_bfc137d4` | `0x9fc1c480` | `0x500` |
+| `mmm_pp.al` `9a7a6c2215b2594e2ef816b8a3e592968921afff7747f3cadbd6e71bf74047d6` | `FUN_68012d00` | `FUN_bfc13768` | `0x9fc1c480` | `0x500` |
+| `mmm_mr.al` `1deb29d505e962d628353d2eb88bd7710f3206bb5df4f6bd95aae118ea8ab199` | `FUN_50012500` | `FUN_bfc10d48` | `0x9fc1c480` | `0x500` |
+| `mmm_bp.al` `ab5d98b578406c4e04fb7b546317fbec0d36ce4a7c139ef0922b06bb4b753c5b` | `FUN_68061c00` | `FUN_bfc27734` | `0x9fc1bdf0` | `0x4b0` |
+
+The registration ABI and records above are VERIFIED by MIPS16 disassembly,
+decompile, and literal-pool reads. `mmm_pp`'s initializer was also executed by
+`run_mmm_pp_attach_probe.sh`: the probe captured id `3`, flags `0xff`, entry
+`0xbfc13769`, context argument, stack top `0x9fc1c480`, and size `0x500` while
+returning synthetic SHM/kernel services. The other three initializers and all
+four task entry loops were decompiled but not executed. `adhifi.al` and
+`mmm_id.al` produced no literal `li a3,0x4a` hit; op selection by a register or
+computed syscall is outside that scan. Whether any applet initializer is
+selected by the runtime loader remains UNKNOWN.
+
 Consequence (VERIFIED in kernel code, dispatcher link INFERENCE): `config.ap`
-`FUN_40dd5034` creates id 3; both `mmm_mp.al` and `mmm_pp.al`
-`FUN_68012d00` attach id 3 and store the same pointer at context `+0x9c`.
+`FUN_40dd5034` creates id 3; `mmm_mp.al` `FUN_68052d00` and `mmm_pp.al`
+`FUN_68012d00` attach id 3. The former stores the returned pointer at
+`0x9fc13b04`; the latter puts it in its context at `+0x9c`. The `mmm_pp.al`
+path is p-code-probed; the `mmm_mp.al` initializer is decompile/pool-verified
+only. The runtime loader's choice remains UNKNOWN.
 The music/MEngine path requests `mmm_mp.al`; the loader path for `mmm_pp.al`
 is UNKNOWN. Only `config.ap` references
 `FUN_40dd4fe8` and so creates the segment; `music.ap`, `mainmenu.ap`,
