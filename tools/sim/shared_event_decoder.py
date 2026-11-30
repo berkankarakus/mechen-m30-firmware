@@ -1,10 +1,10 @@
 """Bounded model of the shared M30 event-map helper at 0x485547ec.
 
 The recovered helper compares a descriptor's type and mask against
-six-byte, zero-terminated records. The default table in the byte-identical
-0x48554600 bank starts with zero, so it contains no fallback entries in the
-inspected AP images. This model keeps caller-supplied tables explicit and does
-not infer what any event code means to the UI.
+six-byte, zero-terminated records. Its fallback pointer at 0x4855489c points
+to a six-entry table at 0x485547c0. The mainmenu EQ screens pass the seven-entry
+table at 0x485546bc. Both tables are in the byte-identical 0x48554600 bank.
+Raw event types stay unnamed; the model does not infer device-key meanings.
 """
 
 from __future__ import annotations
@@ -14,7 +14,25 @@ from dataclasses import dataclass
 
 EVENT_DESCRIPTOR_BYTES = 6
 EVENT_MAP_RECORD_BYTES = 6
-EMPTY_EVENT_MAP = b"\x00"
+SHARED_FALLBACK_EVENT_MAP = bytes.fromhex(
+    "7f00003f2400"
+    "050000042100"
+    "060000042100"
+    "090000180222"
+    "080000180122"
+    "800000100801"
+    "000000000000"
+)
+MAINMENU_EQ_EVENT_MAP = bytes.fromhex(
+    "010000040129"
+    "030000380329"
+    "0a0000200429"
+    "020000380429"
+    "0b0000200329"
+    "070000040529"
+    "800000040629"
+    "000000000000"
+)
 
 
 @dataclass(frozen=True)
@@ -29,7 +47,7 @@ def decode_shared_event(
     descriptor: bytes,
     output_code: int,
     caller_table: bytes | None,
-    fallback_table: bytes = EMPTY_EVENT_MAP,
+    fallback_table: bytes = SHARED_FALLBACK_EVENT_MAP,
 ) -> EventDecodeResult:
     """Apply the observed descriptor and event-table lookup rules.
 
