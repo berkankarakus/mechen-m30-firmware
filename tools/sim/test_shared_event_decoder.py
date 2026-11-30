@@ -9,6 +9,12 @@ from tools.sim.shared_event_decoder import (
     SHARED_FALLBACK_EVENT_MAP,
     decode_shared_event,
 )
+from tools.sim.menu_selection_events import (
+    NEXT_SELECTION_EVENT,
+    PREVIOUS_SELECTION_EVENT,
+    SelectionEventResult,
+    apply_wrapped_selection_event,
+)
 
 
 def descriptor(event_type, event_mask, *, active=0):
@@ -24,6 +30,46 @@ def record(event_type, event_mask, output_code):
 
 
 class SharedEventDecoderTests(unittest.TestCase):
+    def test_recovered_list_navigation_codes_update_index_and_wrap(self):
+        table_addresses = (0x48554618, 0x48554714)
+        cases = (
+            (0x02, 0x0800, 0, PREVIOUS_SELECTION_EVENT, 4, 3),
+            (0x03, 0x0800, 3, NEXT_SELECTION_EVENT, 4, 0),
+            (0x02, 0x0800, 2, PREVIOUS_SELECTION_EVENT, 4, 1),
+            (0x03, 0x0800, 2, NEXT_SELECTION_EVENT, 4, 3),
+        )
+
+        for table_address in table_addresses:
+            table = SHARED_EVENT_MAPS_BY_ADDRESS[table_address]
+            for event_type, event_mask, index, expected_code, count, expected_index in cases:
+                with self.subTest(table=hex(table_address), index=index, code=expected_code):
+                    decoded = decode_shared_event(
+                        descriptor(event_type, event_mask),
+                        0x5555,
+                        table,
+                    )
+                    self.assertEqual(decoded.output_code, expected_code)
+
+                    transition = apply_wrapped_selection_event(
+                        decoded.output_code,
+                        count,
+                        index,
+                    )
+
+                    self.assertEqual(
+                        transition,
+                        SelectionEventResult(index, expected_index, 1, 0),
+                    )
+
+    def test_list_navigation_model_rejects_invalid_state_and_ignores_other_codes(self):
+        self.assertIsNone(apply_wrapped_selection_event(0x2003, 4, 1))
+
+        with self.assertRaises(ValueError):
+            apply_wrapped_selection_event(NEXT_SELECTION_EVENT, 0, 0)
+
+        with self.assertRaises(ValueError):
+            apply_wrapped_selection_event(PREVIOUS_SELECTION_EVENT, 4, 4)
+
     def test_recovered_mainmenu_event_maps_decode_each_record(self):
         expected_records = {
             0x48554618: (
