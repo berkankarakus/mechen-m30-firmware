@@ -3,6 +3,7 @@ import unittest
 from tools.sim.shared_event_decoder import (
     EventDecodeResult,
     MAINMENU_EQ_EVENT_MAP,
+    MAINMENU_INDIRECT_EVENT_TABLES_BY_CALLBACK,
     MAINMENU_LOCAL_EVENT_MAPS_BY_ADDRESS,
     SHARED_EVENT_MAPS_BY_ADDRESS,
     SHARED_FALLBACK_EVENT_MAP,
@@ -96,6 +97,17 @@ class SharedEventDecoderTests(unittest.TestCase):
         }
 
         self.assertEqual(set(all_tables), set(expected_records))
+        self.assertEqual(
+            MAINMENU_INDIRECT_EVENT_TABLES_BY_CALLBACK,
+            {0x48A14600: 0x48554680},
+        )
+        indirect_table_address = MAINMENU_INDIRECT_EVENT_TABLES_BY_CALLBACK[0x48A14600]
+        indirect_result = decode_shared_event(
+            descriptor(0x04, 0x0400),
+            0x5555,
+            SHARED_EVENT_MAPS_BY_ADDRESS[indirect_table_address],
+        )
+        self.assertEqual(indirect_result, EventDecodeResult(0, 0))
 
         for address, records in expected_records.items():
             table = all_tables[address]

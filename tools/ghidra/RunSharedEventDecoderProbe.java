@@ -80,7 +80,8 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
         0x48ad4798L,
         0x48954820L,
         0x401552fcL,
-        0x40c14fe0L
+        0x40c14fe0L,
+        0x489149acL
     };
     private static final long[] EXPECTED_TABLE_POINTER_TARGETS = {
         0x485546f4L,
@@ -94,8 +95,11 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
         0x48554618L,
         0x485546ecL,
         0x485546bcL,
-        0x4855468cL
+        0x4855468cL,
+        0x48554680L
     };
+    private static final long INDIRECT_EVENT_CALLBACK_LOCATION = 0x489149b0L;
+    private static final long INDIRECT_EVENT_CALLBACK = 0x48a14601L;
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -167,6 +171,9 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
             require(readWord(memory, location) == expectedTarget,
                 String.format("event table pointer changed at 0x%08x", location));
         }
+
+        require(readWord(memory, INDIRECT_EVENT_CALLBACK_LOCATION) == INDIRECT_EVENT_CALLBACK,
+            "indirect event callback pointer changed");
     }
 
     private void mapRam(Memory memory) throws Exception {
@@ -314,7 +321,8 @@ public class RunSharedEventDecoderProbe extends GhidraScript {
 
             println("SHARED EVENT DECODER P-CODE PASS entry=0x485547ec "
                 + "real_mips16=true caller_table=7 fallback_table=6 "
-                + "mainmenu_tables=8 local_tables=1 table_pointers=12 "
+                + "mainmenu_tables=8 local_tables=1 table_pointers=13 "
+                + "indirect_callback=0x48a14600 "
                 + "synthetic_ram=1 external_services=none");
         }
         finally {
