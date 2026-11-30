@@ -291,10 +291,20 @@ class FirmwareEqContractTests(unittest.TestCase):
             find_firmware_eq_profile("unknown")
 
     def test_payload_matches_music_ap_selector_protocol(self):
-        self.assertEqual(firmware_eq_payload("Off"), (0, 0))
-        self.assertEqual(firmware_eq_payload("Rock"), (7, 1))
-        self.assertEqual(firmware_eq_payload("Techno"), (7, 6))
-        self.assertEqual(firmware_eq_payload("Custom"), (7, 7))
+        expected_payloads = (
+            ("Off", (0, 0)),
+            ("Rock", (7, 1)),
+            ("Pop", (7, 2)),
+            ("Soft", (7, 3)),
+            ("Jazz", (7, 4)),
+            ("Classical", (7, 5)),
+            ("Techno", (7, 6)),
+            ("Custom", (7, 7)),
+        )
+
+        for name, expected in expected_payloads:
+            with self.subTest(name=name):
+                self.assertEqual(firmware_eq_payload(name), expected)
 
     def test_command_matches_verified_engine_message_boundary(self):
         command = firmware_eq_command("Custom")
