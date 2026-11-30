@@ -1,6 +1,6 @@
 # `mmm_mp.al` versus `mmm_pp.al`: module-selection evidence
 
-Static, read-only examination of the extracted stock and community `fw/` trees (99 regular-file members each), the MEngine callsite, and the existing kernel-loader decompile. `VERIFIED` describes observed bytes or a cited decompile; `INFERENCE` describes the likely runtime interpretation; `UNKNOWN` marks a missing link. No firmware was executed or changed.
+Static, read-only examination of the extracted stock and community `fw/` trees (99 regular-file members each), the MEngine callsite, the existing kernel-loader decompile, and a hash-pinned MIPS16 p-code probe of `mmm_pp.al`. `VERIFIED` describes observed bytes or a cited decompile; `INFERENCE` describes the likely runtime interpretation; `UNKNOWN` marks a missing link. No firmware was executed or changed.
 
 ## Result
 
@@ -8,7 +8,8 @@ Static, read-only examination of the extracted stock and community `fw/` trees (
 - **VERIFIED (prior Ghidra decompile, with the literal and service pointer checked against current bytes):** The MEngine path `FUN_60051278` → `FUN_60051034` passes `(&"mmm_mp.al", 1, 0, 2)` to the tagged resident entry `0xbfc11cc9` (code address `0xbfc11cc8`). The filename is at `mengine.ap` file offset `0x144c`, mapped to `0x6005114c`; the service pointer is at file offset `0x146c`, mapped to `0x6005116c`. This holds for both AP variants. The prior decompile identifies the call inside `FUN_60051278` at `0x6005130e`; see [the named-module-request evidence](findings-mmm-bp-context-init-boundary.md#named-module-request-in-mengineap).
 - **INFERENCE:** This is the MEngine music path's request to load `mmm_mp.al`. It is stronger than a filename occurrence because the decompiled caller passes that string to a resident service. The body of `0xbfc11cc8` is unavailable, so successful open, load, initialization and meanings of `(1, 0, 2)` are **UNKNOWN**.
 - **VERIFIED within the bounded scan:** No bytes spelling `mmm_pp.al` or `MMM_PP  AL` occur in any of the 99 regular-file `fw/` members of either tree. The only exact lowercase `mmm_mp.al` occurrence in each tree is `mengine.ap+0x144c`; neither uppercase DOS spelling occurs. Thus this scan finds no direct named caller for `mmm_pp.al`.
-- **UNKNOWN:** Whether `mmm_pp.al` is ever loaded. Its presence proves that it is supplied in the extracted corpus, while the absent literal does **not** prove it is dead: names can be constructed, read from package metadata, selected by ROM, or passed through a path outside these `fw/` members. No feature-specific `mmm_pp.al` selector or runtime trace was established here.
+- **VERIFIED (MIPS16 p-code with synthetic services):** Direct entry into `mmm_pp.al` reaches its id-3 attach path. The probe registers the synthetic SHM pointer, executes kernel op `0x49`, stores the returned pointer at `ctx+0x9c`, registers the callback through op `0x4a`, and reaches module `0x0c`, op `0x12` with `(a0=1, a1=0x9fc18000)`. This proves the extracted module's attach/callback handoff is executable; it does not prove that the device loader selects this module.
+- **UNKNOWN:** Which loader or feature selects `mmm_pp.al` at runtime. Its direct entry is now exercised, but no caller that chooses its overlapping resident image was established. File loading, resident dispatch, SHM lifetime and module `0x0c` behavior remain outside the probe's synthetic boundaries.
 
 ## Input identity and layout
 
@@ -29,7 +30,7 @@ All hashes are SHA-256 of the named files, checked with `shasum -a 256` in this 
 
 ## Commands and bounds
 
-The first code lookup was CodeGraph `codegraph_explore` with query `mmm_mp.al mmm_pp.al module loader callsites which path selects loads these AL modules`, followed by `mmm_mp mmm_pp load filename loader mode firmware kernel decompile`; neither returned a firmware name selector. The named MEngine callsite above comes from the existing Ghidra decompile, not a new Ghidra run. Its published reproduction is `LoadAP.java` followed by `DumpRefsTo.java 0x6005114c`, `DumpRefsTo.java 0x60051034`, and `DumpAt.java 0x60051034,0x60051278` (see linked finding).
+The first code lookup was CodeGraph `codegraph_explore` with query `mmm_mp.al mmm_pp.al module loader callsites which path selects loads these AL modules`, followed by `mmm_mp mmm_pp load filename loader mode firmware kernel decompile`; neither returned a firmware name selector. The named MEngine callsite above comes from the existing Ghidra decompile. The direct `mmm_pp.al` entry probe was run with `tools/ghidra/run_mmm_pp_attach_probe.sh` against the hash-matching community member. Its ROM/kernel open, copy, IRQ, scheduler and module `0x0c` services are synthetic; the probe is not a loader or device boot trace.
 
 Commands run for the current byte checks, from the repository root:
 

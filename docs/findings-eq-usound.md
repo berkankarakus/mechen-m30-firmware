@@ -154,8 +154,10 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   structure. `mmm_mp.al` attaches id 3 during open and forwards its EQ command
   `0x1f` to module `0x0c`, op `0x12`, with `a0=1` and the SHM pointer as `a1`
   (VERIFIED decompile; ROM dispatch INFERENCE). `mmm_pp.al` independently
-  attaches id 3 at object offset `+0x9c` and calls the same candidate op, but
-  no runtime path that loads `mmm_pp.al` is known. Its `+2` selector chooses
+  attaches id 3 at object offset `+0x9c` and calls the same candidate op. A
+  direct `mmm_pp.al` MIPS16 p-code probe now verifies the attach, callback
+  registration, and module `0x0c` handoff under synthetic services; which
+  loader selects this overlapping resident image remains UNKNOWN. Its `+2` selector chooses
   `adppext.dsp` at zero and `audiopp.dsp` otherwise; that rule applies only
   to `mmm_pp.al`. The `aud_dev` bank-5 routine reads sixteen 8-byte band slots
   from `+0x10..+0x8f` under `a0=1` (VERIFIED code); the ROM mapping from op
