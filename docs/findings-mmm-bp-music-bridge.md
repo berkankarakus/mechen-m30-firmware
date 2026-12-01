@@ -86,6 +86,38 @@ UNKNOWN (different modules, different contexts). Who polls the word on the
 engine side, and so how MEngine learns about a normal end, is the open
 question; it is not shown by these functions.
 
+### Engine side: the status poll (decompile, 2026-12-01)
+
+`mmm_mp.al`'s entry `FUN_bfc13864` handles command `0x1c` itself (the public
+SDK enum names it `GET_STATUS`; a hint only): it copies a `0x18`-byte block to
+the caller, built from the context as `+0xd0` state, `+0xd4` error code,
+`+0xd8` = context `+0x140`, `+0xdc`/`+0xe0`/`+0xe4` = context `+0x104`/`+0x108`/
+`+0x10c`. Command `0x1d` returns `+0xd4` alone.
+
+MEngine's resident poller `FUN_bfc11504` (called by `FUN_bfc117d0`, which has no
+direct caller in the AP, so it is probably a registered callback) issues command
+`0x1c` and acts on the state word (VERIFIED decompile; names are INFERENCE):
+
+- State 1 with the engine byte at `*0xbfc11798 == 2`: a stall counter counts
+  polls in which the fourth word (a position, in milliseconds by the 11000 and
+  2000 comparisons) did not change while it lies between 2000 ms and the total
+  length minus 2000 ms; twelve in a row make the poller treat the state as 3.
+  When the engine byte at `+4` of a second block is 3 and the position has
+  advanced by 11000 ms past a recorded start, it sends `{0, 4, 0}` (preview-style
+  advance).
+- State 0 while the engine byte is 2 or 4 (a track that was playing has ended)
+  and a flag byte `+6` is 0: if byte `+2` is 0 and the position is within 5000 ms
+  of the total length, it steps the stored position up by `0xfa` (250 ms) per poll
+  until it reaches the total, otherwise it sends `{0, 4, 0}`; with byte `+2` equal
+  to 1 it sends `{0, 4, 2}`, any other value `{0, 3, 3}`.
+- State 3 resets engine bytes (error path).
+
+So a normal end of data reaches music.ap as one of these three engine messages
+from the poller, not through `mmm_mp.al` itself. The send function
+(`*0xbfc117a8`) and the receiving side of `{0, 4, x}` were not traced here
+(UNKNOWN), and the repo's earlier `{0x304, payload 0x44}` finding is a different
+edge (UI tick to the mode-4 callback).
+
 ## Missing bridge
 
 The most useful next boundary is the owner that writes the indirect status
