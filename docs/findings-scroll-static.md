@@ -37,6 +37,14 @@ the caller/resource path or from another image component.
   provider ever returns a 23-24 unit name, and whether a later refresh rewrites
   the neighbor before it is painted, is UNKNOWN. This is a candidate for the
   unexplained row artifact, not an established cause.
+  Device observation (user report, 2026-12-01; no names or lengths recorded):
+  with hundreds of folders the following row was never seen corrupted. That
+  weakens the hypothesis; it is not excluded until it is known that some of
+  those names were long enough (with a leading BOM, a name of 22 or more
+  characters puts the terminator at byte 46 or later). Possible reasons for no
+  effect: the provider clips below that length, the marquee reads a different
+  buffer than the row slot, or the neighbor row is repainted from fresh data
+  before it is shown.
 
 The host contract for this preparation step is `prepare_marquee_utf16()` in
 `tools/sim/listbox.py`. Its tests preserve the byte-level boundary, leading
