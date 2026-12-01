@@ -195,6 +195,17 @@ Callers (VERIFIED decompile and p-code of the callee):
   `mainmenu.ap`, `playlist.ap`, `setting.ap`, `upgrade.ap`) calls operation 5 when
   a flag byte is 1.
 
+Volume range (VERIFIED decompile of `music.ap` `FUN_40114c00` plus the p-code
+values above): the byte at `0x9fc1a1c8+6` is a 0 to 100 value, because the
+volume bar routine prints it as one, two or three decimal digits. Operation 2
+therefore maps 0..100 onto amplifier register values 0..`0x3f`: 0 mutes
+(`0xc0`), 1 to 26 are one-to-one, and above 26 the slope halves, ending at 100
+= `0x3f`, which is also the value the driver's initialization writes (`0x3f`).
+Operation 3 maps the same 0..100 monotonically onto the 16-bit codec word
+`0xf800` (1) to `0xfbf0` (100) read as signed (`-2048` to `-1040`). What these
+numbers mean in decibels is UNKNOWN (register scales are not recovered).
+`tools/sim/test_dac_volume.py` pins these ranges.
+
 This identifies the volume and gain write path. It does not give the fade curve:
 no caller of operations 1 to 3 ramps its argument (the callers are `config.ap`,
 `mengine.ap` and `usound.ap` above). MEngine instead hands fade times to the

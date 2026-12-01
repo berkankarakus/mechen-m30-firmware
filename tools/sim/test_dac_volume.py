@@ -41,6 +41,33 @@ class Operation2Tests(unittest.TestCase):
             dac_op2_writes(256)
 
 
+class VolumeRangeTests(unittest.TestCase):
+    """The volume byte at 0x9fc1a1c8+6 is a 0..100 value (music.ap FUN_40114c00 prints one to three digits)."""
+
+    def test_amplifier_step_covers_zero_to_the_register_maximum(self):
+        steps = [dac_op2_writes(volume)[1].byte1 for volume in range(0, 101)]
+        self.assertEqual(steps[0], 0xC0)
+        self.assertEqual(steps[1], 1)
+        self.assertEqual(steps[100], 0x3F)
+        unmuted = steps[1:]
+        self.assertEqual(unmuted, sorted(unmuted))
+        self.assertEqual(max(unmuted), 0x3F)
+
+    def test_slope_halves_above_26(self):
+        steps = [dac_op2_writes(volume)[1].byte1 for volume in range(1, 101)]
+        self.assertEqual(steps[25], 26)
+        self.assertEqual(steps[99] - steps[25], (100 - 26) // 2)
+
+    def test_percent_gain_is_monotonic_up_to_100(self):
+        words = [
+            (write.byte1 << 8) | write.byte2
+            for write in (dac_op3_writes(volume)[0] for volume in range(1, 101))
+        ]
+        signed = [word - 0x10000 if word & 0x8000 else word for word in words]
+        self.assertEqual(signed, sorted(signed))
+        self.assertEqual(words[-1], 0xFBF0)
+
+
 class Operation3Tests(unittest.TestCase):
     def test_probe_values(self):
         expected = {
