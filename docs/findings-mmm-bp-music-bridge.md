@@ -222,3 +222,19 @@ the message-handler table at file `0x1b14..0x1b60` points `0x311` PLAY at
   equal-pair `0x9fc15420`/`0x9fc15424`. Which side writes byte 0 (the reply of
   the status wrapper or MEngine) is UNKNOWN; the block is referenced only from
   `music.ap` and `setting.ap`.
+
+### Who fills the status block: message `0x32d` is not an MEngine message (static, 2026-12-01)
+
+* VERIFIED (bytes): `FUN_40155350` in `music.ap` (resident, pointer
+  `0xbfc164b1`) is a send wrapper for message `0x32d` (extended `li v1`,
+  halfwords `f320 6b0d`); the neighbor at `0xbfc164dc` sends `0x32e`. Its
+  argument is the status block `0x9fc156cc`.
+* VERIFIED (decompile): MEngine's dispatcher `FUN_60090d64` handles
+  `0x102, 0x303, 0x304, 0x311..0x314, 0x316, 0x318, 0x319, 0x31b..0x31e,
+  0x322..0x324, 0x328, 0x32f, 0x331, 0x333..0x337`. It has no `0x32d` or
+  `0x32e` case. The status request therefore is not answered by this
+  dispatcher.
+* INFERENCE: the writer of the block's byte 0 is outside the MEngine message
+  table, most likely the resident/ROM message service behind the wrappers
+  (UNKNOWN, no ROM). This closes the ROM-less trace of the status block: it can
+  only be observed on the device or with the ROM.
