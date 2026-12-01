@@ -233,11 +233,21 @@ passes id `3`, flags `0xff`, and a context pointer as the task argument:
 | `mmm_bp.al` `ab5d98b578406c4e04fb7b546317fbec0d36ce4a7c139ef0922b06bb4b753c5b` | `FUN_68061c00` | `FUN_bfc27734` | `0x9fc1bdf0` | `0x4b0` |
 
 The registration ABI and records above are VERIFIED by MIPS16 disassembly,
-decompile, and literal-pool reads. `mmm_pp`'s initializer was also executed by
-`run_mmm_pp_attach_probe.sh`: the probe captured id `3`, flags `0xff`, entry
-`0xbfc13769`, context argument, stack top `0x9fc1c480`, and size `0x500` while
-returning synthetic SHM/kernel services. The other three initializers and all
-four task entry loops were decompiled but not executed. `adhifi.al` and
+decompile, and literal-pool reads. `mmm_pp`'s initializer was executed by
+`run_mmm_pp_attach_probe.sh`; it captured id `3`, flags `0xff`, entry
+`0xbfc13769`, context argument, stack top `0x9fc1c480`, and size `0x500`.
+`mmm_mp`'s initializer was also executed by
+`run_mmm_mp_init_registration_probe.sh`: it attached id `3`, stored the
+synthetic returned handle at `0x9fc13b04`, and registered entry
+`0xbfc137d5`, argument `0x9fc13b2c`, stack top `0x9fc1c480`, size `0x500`,
+id `3`, flags `0xff`. The only observed difference in the task entry is the
+MIPS16 mode tag (`0xd4` versus `0xd5`); the two initializers remain separate
+module images and this does not establish which loader selects either one.
+The `mmm_mp` probe also observed one op-`0x33`/`0x34` pair. Its SHM handle,
+libc operations `0x01/0x12/0x17`, scheduler services and op-`0x4a` result are
+synthetic; op-`0x01` was modeled as a bounded fill, while `0x12` and `0x17`
+were return-only stubs. The other two initializers and all four task entry
+loops were decompiled but not executed. `adhifi.al` and
 `mmm_id.al` produced no literal `li a3,0x4a` hit; op selection by a register or
 computed syscall is outside that scan. Whether any applet initializer is
 selected by the runtime loader remains UNKNOWN.
