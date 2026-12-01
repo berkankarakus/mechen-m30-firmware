@@ -86,7 +86,7 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
         throw new Exception("EP0 handler did not return within the instruction limit");
     }
 
-    private void runFrequencyCase(byte[] dataSegment) throws Exception {
+    private void runFrequencyCase(byte[] dataSegment, int sampleRateHz) throws Exception {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
 
         try {
@@ -105,9 +105,11 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
                 BigInteger.ONE
             );
 
-            // The OUT payload is deliberately 32 kHz while the descriptor
-            // advertises 48 kHz, making the GET_CUR source distinguishable.
-            byte[] requestedRate = {0x00, 0x7d, 0x00};
+            byte[] requestedRate = {
+                (byte)sampleRateHz,
+                (byte)(sampleRateHz >>> 8),
+                (byte)(sampleRateHz >>> 16)
+            };
             emulator.writeMemory(address(EP0_OUT_FIFO), requestedRate);
             emulator.writeMemory(address(SETUP), new byte[] {
                 0x22, 0x01, 0x00, 0x01, 0x01, 0x00, 0x03, 0x00
@@ -146,7 +148,8 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
                 "GET_CUR frequency did not publish a three-byte response");
 
             println(String.format(
-                "USOUND FREQUENCY P-CODE PASS requested=32000 get-cur=48000 set-steps=%d get-steps=%d",
+                "USOUND FREQUENCY P-CODE PASS requested=%d get-cur=48000 set-steps=%d get-steps=%d",
+                sampleRateHz,
                 setSteps,
                 getSteps
             ));
@@ -439,7 +442,12 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
         stackBlock.setRead(true);
         stackBlock.setWrite(true);
 
-        runFrequencyCase(dataSegment);
+        runFrequencyCase(dataSegment, 0);
+        runFrequencyCase(dataSegment, 32_000);
+        runFrequencyCase(dataSegment, 44_100);
+        runFrequencyCase(dataSegment, 48_000);
+        runFrequencyCase(dataSegment, 96_000);
+        runFrequencyCase(dataSegment, 0xFFFFFF);
         runFeatureControlCase(dataSegment, 0x82, 0xe3a0);
         runFeatureControlCase(dataSegment, 0x83, 0xfff0);
         runFeatureControlCase(dataSegment, 0x84, 0x0030);

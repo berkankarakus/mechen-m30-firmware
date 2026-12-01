@@ -36,7 +36,12 @@ GHIDRA_JAVA_OPTIONS="${GHIDRA_JAVA_OPTIONS:--Duser.home=$WORK/home}" \
 
 for marker in \
   'FlatLoad: bytes=9904 functions=46' \
+  'USOUND FREQUENCY P-CODE PASS requested=0 get-cur=48000' \
   'USOUND FREQUENCY P-CODE PASS requested=32000 get-cur=48000' \
+  'USOUND FREQUENCY P-CODE PASS requested=44100 get-cur=48000' \
+  'USOUND FREQUENCY P-CODE PASS requested=48000 get-cur=48000' \
+  'USOUND FREQUENCY P-CODE PASS requested=96000 get-cur=48000' \
+  'USOUND FREQUENCY P-CODE PASS requested=16777215 get-cur=48000' \
   'USOUND FEATURE CONTROL P-CODE PASS request=0x82 value=0xe3a0' \
   'USOUND FEATURE CONTROL P-CODE PASS request=0x83 value=0xfff0' \
   'USOUND FEATURE CONTROL P-CODE PASS request=0x84 value=0x0030' \

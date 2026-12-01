@@ -66,13 +66,20 @@ class UsbAudioContractTests(unittest.TestCase):
         self.assertFalse(self.contract.accepts_sample_rate(96_000))
 
     def test_frequency_set_cur_does_not_change_get_cur_descriptor_rate(self) -> None:
-        state = UsbAudioControlState(contract=self.contract)
-        state.set_current_sample_rate(bytes((0x00, 0x7D, 0x00)))
+        for requested_rate in (0, 32_000, 44_100, 48_000, 96_000, 0xFFFFFF):
+            with self.subTest(requested_rate=requested_rate):
+                state = UsbAudioControlState(contract=self.contract)
+                state.set_current_sample_rate(
+                    requested_rate.to_bytes(3, byteorder="little")
+                )
 
-        self.assertEqual(state.requested_sample_rate_hz, 32_000)
-        self.assertTrue(state.frequency_set)
-        self.assertTrue(state.frequency_changed)
-        self.assertEqual(state.get_current_sample_rate(), bytes((0x80, 0xBB, 0x00)))
+                self.assertEqual(state.requested_sample_rate_hz, requested_rate)
+                self.assertTrue(state.frequency_set)
+                self.assertTrue(state.frequency_changed)
+                self.assertEqual(
+                    state.get_current_sample_rate(),
+                    bytes((0x80, 0xBB, 0x00)),
+                )
 
     def test_frequency_get_cur_uses_selected_descriptor_rate(self) -> None:
         contract = UsbAudioContract(sample_rate_hz=96_000)

@@ -457,10 +457,13 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   OUT data comes from MMIO `0xc0080140`, is stored as the requested rate at
   `0x9fc33c00`, and sets the two observed state flags. GET_CUR returns the
   descriptor's rate bytes from `0x9fc33ca3` even after the request stored a
-  different rate. Reproduce with `bash tools/ghidra/run_usound_interface_probe.sh`;
-  the probe uses 32 kHz SET_CUR against a 48 kHz descriptor.
+  different rate. The tracked p-code matrix accepts tested requests 0, 32 kHz,
+  44.1 kHz, 48 kHz, 96 kHz, and `0xffffff`; every GET_CUR still returns the
+  descriptor's 48 kHz bytes. Reproduce with
+  `bash tools/ghidra/run_usound_interface_probe.sh`.
   `UsbAudioControlState` models this distinction. It does not model USB
-  controller timing or prove that the hardware accepts the request.
+  controller timing or prove that a physical USB host/controller accepts the
+  request. The tested range does not establish behavior for every 24-bit value.
 - Consequence: the firmware contains a device-side UAC1/HID implementation,
   so “M30 as a USB DAC for a USB host” is statically plausible. This does not
   prove that the M30 hardware exposes OTG/VBUS correctly, that the firmware
