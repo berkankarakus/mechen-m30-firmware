@@ -61,6 +61,31 @@ The other two commands recheck the decoder terminal code and the real
 music-tick-to-mode-4 callback edge; both use only local firmware inputs and
 disposable Ghidra projects.
 
+## `mmm_mp.al` state word at context `+0xd0` (decompile, 2026-12-01)
+
+The music path loads `mmm_mp.al`, not `mmm_bp.al` (see
+[the module-selection note](findings-mmm-module-selection.md)). Its own context
+has a state word at `+0xd0` with an error code at `+0xd4`. All writers below are
+VERIFIED from the community `mmm_mp.al` decompile; the state names are
+INFERENCE from the transitions:
+
+| Writer | Effect |
+| --- | --- |
+| PLAY handler `FUN_68012da0` (command `0x19`) | refuses to start if the word is nonzero (error code to `+0xd4`, word stays at 3); on success writes 1 and sets `+0x18c = 1`; a failed start writes an error code to `+0xd4` and the word 3 |
+| STOP `FUN_6801301c` (command `0x1a`) | if the word is neither 0 nor 3, waits until it becomes 0 or 3, then writes 0 |
+| CLEAR_FILE `FUN_68013108` (command `0x12`) | writes 3, waits, then writes 0 |
+| worker task `FUN_bfc137d4` (registered with op `0x4a`) | while the word is not 3 and `+0x18c != 0` calls the decode step `FUN_bfc13694` |
+| decode step `FUN_bfc13694` | result 1 (normal end of data): writes 0 and clears `+0x18c`; any other nonzero result: writes 3, clears `+0x18c`, returns -1 |
+
+So in `mmm_mp.al` the word reads 0 idle, 1 playing, 3 stopped on an error or a
+forced stop, and a normal end of stream returns it to 0 without passing
+through 3. This is an integer in the context, not a pointer. The `mmm_bp.al`
+reader `FUN_bfc216a8` dereferences a pointer at its own context's `+0xd0` and
+treats 3 as terminal; whether a bridge exists between the two layouts is
+UNKNOWN (different modules, different contexts). Who polls the word on the
+engine side, and so how MEngine learns about a normal end, is the open
+question; it is not shown by these functions.
+
 ## Missing bridge
 
 The most useful next boundary is the owner that writes the indirect status
