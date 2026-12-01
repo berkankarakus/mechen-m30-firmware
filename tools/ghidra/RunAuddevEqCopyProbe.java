@@ -116,7 +116,7 @@ public class RunAuddevEqCopyProbe extends GhidraScript {
                 if (frequency <= lowThreshold) gainDelta += s16(structure, 0xc6);
                 if (highThreshold <= frequency) gainDelta += s16(structure, 0xca);
                 for (int index = 0; index < 3; index++) {
-                    int adjustmentOffset = 0xc2 + index * 4;
+                    int adjustmentOffset = 0xce + index * 4;
                     int exactFrequencyOffset = 0xcc + index * 4;
                     if (s16(structure, adjustmentOffset) != 0
                             && frequency == u16(structure, exactFrequencyOffset))

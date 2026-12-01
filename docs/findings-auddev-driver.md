@@ -168,10 +168,18 @@ consumption, or audible difference.
 The same runner now adds two synthetic mode-2 cases with band 0 at 80 Hz,
 `+0xc0=5`, and `+0xc2=-1/+1`. Real MIPS16 execution changes the frequency to
 85/75 Hz respectively while leaving its gain unchanged. The host model applies
-this mode-2 frequency shift and the measured mode-1 range gain adjustments;
-exact-frequency selectors remain fail-closed. The copy service is still a
-synthetic `memcpy` candidate, and the firmware's runtime correction values are
-not established.
+this mode-2 frequency shift and the measured mode-1 range gain adjustments.
+
+A further synthetic mode-1 fixture activates all three exact-frequency gain
+corrections: target frequencies at `+0xcc/+0xd0/+0xd4` match the first three
+bands (80/200/480 Hz), and signed deltas at `+0xce/+0xd2/+0xd6` adjust their
+gains by `+2/-3/+4`. The p-code probe checks all 16 output records, with range
+thresholds chosen so the range corrections do not fire. This also resolves the
+interleaved field layout: each exact-frequency word is followed by its signed
+gain adjustment. The host model now applies these exact matches; its tests and
+the full producer-to-consumer p-code runner pass. The copy service remains a
+synthetic `memcpy` candidate, and firmware runtime correction values are not
+established.
 
 The banked code also references `spk_comp.dat`, a speaker-compensation filter
 asset. Its relation to EQ gain processing and the downstream coefficient or

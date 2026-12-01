@@ -14,11 +14,10 @@ function at window ``0x9400``.  The values below were measured by
   the rate branch (``0x962e``) when the rate is above 48000;
 * ``cfg+0x28`` becomes 1 at or below 48000 Hz and is cleared above it.
 
-The modeled adjustment cases are the p-code-probed mode-1 frequency ranges and
-the mode-2 ``+0xc2`` correction. Exact-frequency adjustment selectors at
-``+0xcc..+0xd7`` remain unmodeled. Speaker-compensation and busy paths also
-raise instead of guessing. This describes aud_dev's internal bytes only, not
-DSP output.
+The modeled adjustment cases are the p-code-probed mode-1 frequency ranges,
+the mode-1 exact-frequency corrections at ``+0xcc..+0xd7``, and the mode-2
+``+0xc2`` correction. Speaker-compensation and busy paths also raise instead
+of guessing. This describes aud_dev's internal bytes only, not DSP output.
 """
 
 from __future__ import annotations
@@ -92,9 +91,6 @@ def _apply_measured_band_adjustments(
     bands: bytes,
     dae_configuration: bytes,
 ) -> bytes:
-    if any(dae_configuration[0xCC:0xD8]):
-        raise NotImplementedError("exact-frequency band adjustments are not modeled")
-
     adjusted_bands = bytearray(bands)
     for band_index in range(BAND_BYTES // 8):
         band_offset = band_index * 8
@@ -123,6 +119,22 @@ def _apply_measured_band_adjustments(
             high_adjustment = struct.unpack_from("<h", dae_configuration, 0xCA)[0]
             if high_threshold <= frequency:
                 gain_adjustment += high_adjustment
+
+            for index in range(3):
+                adjustment_offset = 0xCE + index * 4
+                exact_frequency_offset = 0xCC + index * 4
+                exact_adjustment = struct.unpack_from(
+                    "<h",
+                    dae_configuration,
+                    adjustment_offset,
+                )[0]
+                exact_frequency = struct.unpack_from(
+                    "<H",
+                    dae_configuration,
+                    exact_frequency_offset,
+                )[0]
+                if exact_adjustment != 0 and frequency == exact_frequency:
+                    gain_adjustment += exact_adjustment
 
         adjusted_frequency = (frequency + frequency_adjustment) & 0xFFFF
         adjusted_gain = (gain + gain_adjustment) & 0xFFFF

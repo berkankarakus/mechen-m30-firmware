@@ -68,11 +68,25 @@ class UnmodeledPathTests(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             apply_dae_update(AudDevDaeState(), bytes(structure), 44100)
 
-    def test_band_adjustments_are_refused(self):
+    def test_mode_one_exact_frequency_adjustments_match_probe(self):
         structure = bytearray(rock_structure(0))
-        structure[0xCC] = 1
-        with self.assertRaises(NotImplementedError):
-            apply_dae_update(AudDevDaeState(), bytes(structure), 44100)
+        structure[0xC0:0xD8] = bytes(0x18)
+        structure[0xCC:0xCE] = (80).to_bytes(2, "little")
+        structure[0xCE:0xD0] = (2).to_bytes(2, "little", signed=True)
+        structure[0xD0:0xD2] = (200).to_bytes(2, "little")
+        structure[0xD2:0xD4] = (-3).to_bytes(2, "little", signed=True)
+        structure[0xD4:0xD6] = (480).to_bytes(2, "little")
+        structure[0xD6:0xD8] = (4).to_bytes(2, "little", signed=True)
+        structure[0xC4:0xC6] = (0).to_bytes(2, "little")
+        structure[0xC8:0xCA] = (0x7FFF).to_bytes(2, "little")
+
+        result = apply_dae_update(AudDevDaeState(), bytes(structure), 44100)
+
+        gains = [
+            int.from_bytes(result.bands[offset + 4 : offset + 6], "little", signed=True)
+            for offset in range(0, 7 * 8, 8)
+        ]
+        self.assertEqual(gains, [52, 27, 4, -10, 0, 40, 50])
 
     def test_mode_two_correction_adds_or_subtracts_frequency(self):
         for direction, expected_frequency in ((-1, 85), (1, 75)):
