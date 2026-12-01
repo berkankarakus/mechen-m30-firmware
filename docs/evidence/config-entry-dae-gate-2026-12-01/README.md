@@ -8,6 +8,12 @@
 - Method: Ghidra MIPS16 disassembly, resolved PC-relative references, and
   decompile. The complete decompile is retained in `config_entry.c`.
 
+The relevant code is byte-identical in stock `config.ap`
+(`118c7f7af839901b803e331da19359ddf842fd956b4186290c727eb31bbc5470`): the
+full `0x800`-byte bank at file `0x1400` / VA `0x40054c00` containing
+`FUN_40054f84` and the full `0x800`-byte bank at file `0xd800` / VA
+`0x40dd4c00` containing its DAE helper match community `config.ap` exactly.
+
 ## VERIFIED
 
 `FUN_40054f84` runs `FUN_40054ccc`, checks app state, and calls
@@ -29,11 +35,12 @@ that the current entry patched DAE `+2/+3`.
 
 ## Limits
 
-This is static control-flow evidence. The full `FUN_40054f84` was not run in
-p-code. The existing component p-code probes execute `FUN_40dd4fe8` and the
-record helpers separately, with config, flash, copy, and kernel services
-synthetic. This finding identifies when the DAE initializer is called; it does
-not establish which entry parameter is used on every real device launch.
+This is static control-flow evidence for both stock and community code. The full
+`FUN_40054f84` was not run in p-code. The existing component p-code probes
+execute `FUN_40dd4fe8` and the record helpers separately, with config, flash,
+copy, and kernel services synthetic. This finding identifies when the DAE
+initializer is called; it does not establish which entry parameter is used on
+every real device launch.
 
 ## Reproduction
 
