@@ -178,7 +178,9 @@ verifies capture, elapsed-time and wrap paths. The ROM tick provider and the
 divisor byte are synthetic (the probe uses divisor 10); therefore the exact
 tick unit and the real runtime divisor remain UNKNOWN. The code supports
 calling this a timer-interval operation, but does not identify its product
-purpose.
+purpose. `tools/sim/kernel_timer.py` models the captured-baseline, elapsed and
+wrap arithmetic with an explicit divisor and caller-supplied synthetic tick;
+it does not model the ROM tick provider.
 
 ## Operations 0x47, 0x48, 0x49 and 0x4a, 0x4b
 
