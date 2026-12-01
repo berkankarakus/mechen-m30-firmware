@@ -285,11 +285,19 @@ Models: `tools/sim/dae_shm_flow.py`, tests `tools/sim/test_dae_shm_flow.py`.
 1. `config.ap` `FUN_40dd4c00`: item `0x96` to `state+0x18`; `FUN_40dd4fe8`: `+2/+3`
    from `state+0x18 == 1`; `FUN_40dd5034`: register 0xf0 bytes as id 3 (p-code,
    `run_config_item96_shm_probe.sh`).
-2. Persisted blocks (VERIFIED decompile and pool words): `config.ap`
-   `FUN_40054f38`, called at the end of `FUN_40054f84`, writes the RAM settings
+2. `FUN_40054f84` call gate (VERIFIED static MIPS16 control flow and pool):
+   the indirect call through `0x40055348` targets `FUN_40dd4fe8` with state
+   `0x9fc15654` and DAE image `0x9fc15700`. It is inside the
+   `(param_1 & 0xff) == 0` branch, after module setup and before that branch's
+   message loop. The nonzero-low-byte branch does not call it. Both branches
+   reach the common save tail, so a save after the nonzero path does not itself
+   imply that this invocation patched `+2/+3`. This call-site conclusion is
+   static; the whole `FUN_40054f84` was not p-code executed.
+3. Persisted blocks (VERIFIED decompile and pool words): `config.ap`
+   `FUN_40054f38`, in the common tail of `FUN_40054f84`, writes the RAM settings
    block (`0x9fc15654`, id 0, `0x38` bytes) and the RAM DAE image (`0x9fc15700`,
-   id `0xf0000`, `0xf0` bytes) to flash, after `FUN_40dd4fe8` already patched
-   `+2/+3`. `mengine.ap` init `FUN_60050d00` reads the same ids back: the
+   id `0xf0000`, `0xf0` bytes) to flash. Only the zero-low-byte path has just
+   called `FUN_40dd4fe8` in this invocation. `mengine.ap` init `FUN_60050d00` reads the same ids back: the
    settings block to `0x9fc15d9c` and the DAE block to its local structure
    `0x9fc15dd4`. Only `config.ap` and `mengine.ap` reference id `0xf0000` among
    the `.ap` members (plus the card and kernel drivers' unrelated words). The

@@ -3,14 +3,16 @@
 The flow joins separately verified pieces (static decompile, p-code where
 noted):
 
-1. ``config.ap`` ``FUN_40dd4fe8`` writes ``dae+2/+3`` from ``state+0x18``
+1. In ``config.ap`` ``FUN_40054f84``, only the zero-low-byte entry path calls
+   ``FUN_40dd4fe8``. That helper writes ``dae+2/+3`` from ``state+0x18``
    (``state+0x18 == 1`` gives ``+2=1, +3=0``, anything else ``+2=0, +3=1``) and
    ``FUN_40dd5034`` registers the 0xf0-byte copy as shared-memory id 3
-   (kernel op 0x47).  Only ``config.ap`` references ``FUN_40dd4fe8``.
-2. ``config.ap`` ``FUN_40054f38`` (end of ``FUN_40054f84``) writes the RAM
+   (kernel op 0x47). Only ``config.ap`` references ``FUN_40dd4fe8``.
+2. ``config.ap`` ``FUN_40054f38`` (common tail of ``FUN_40054f84``) writes the RAM
    settings block (``0x9fc15654``, id 0, 0x38 bytes) and the RAM DAE image
-   (``0x9fc15700``, id ``0xf0000``, 0xf0 bytes) to flash; the DAE image already
-   carries ``+2/+3`` from step 1.  ``mengine.ap`` init ``FUN_60050d00`` reads
+   (``0x9fc15700``, id ``0xf0000``, 0xf0 bytes) to flash. When the entry
+   parameter's low byte is zero, the DAE image carries ``+2/+3`` from step 1;
+   the nonzero-low-byte path does not call that initializer. ``mengine.ap`` init ``FUN_60050d00`` reads
    the same two ids back: the settings block to ``0x9fc15d9c`` and the DAE
    block to its local structure ``0x9fc15dd4``.  So MEngine's local ``+2`` is
    config's ``+2`` unless something else rewrote the flash block (the flash
@@ -94,6 +96,14 @@ def mmm_mp_pp_dsp_name(shared_memory: bytes, sample_rate_hz: int) -> str:
     return MMM_MP_DSP_NAMES[MENGINE_FLAG_SET_DSP_INDEX]
 
 
+def config_entry_calls_dae_initializer(entry_parameter: int) -> bool:
+    """Return FUN_40054f84's verified low-byte branch condition."""
+    if not 0 <= entry_parameter <= 0xFFFFFFFF:
+        raise ValueError("config entry parameter must fit an unsigned 32-bit word")
+
+    return entry_parameter & 0xFF == 0
+
+
 def mmm_pp_pp_dsp_name(shared_memory: bytes) -> str:
     """The pp DSP that ``mmm_pp.al`` ``FUN_68013258`` asks the loader to open."""
     if len(shared_memory) != DAE_CONFIG_BYTES:
@@ -115,6 +125,7 @@ class DaeSharedMemoryFlow:
         *,
         state_flag: int,
         dae_configuration: bytes,
+        config_entry_parameter: int = 0,
         engine_active: bool | None = None,
         mengine_local_structure: bytes | None = None,
         registry: KernelShmRegistry | None = None,
@@ -125,6 +136,9 @@ class DaeSharedMemoryFlow:
         if not 0 <= state_flag <= 0xFF:
             raise ValueError("state+0x18 must fit one byte")
 
+        self.config_initializer_called = config_entry_calls_dae_initializer(
+            config_entry_parameter
+        )
         self.registry = registry if registry is not None else KernelShmRegistry()
         self.engine_active = (
             state_flag != 0 if engine_active is None else engine_active
@@ -133,8 +147,12 @@ class DaeSharedMemoryFlow:
         self.eq_type_byte = 0
         self._custom: Sequence[int] | None = None
         self._shm = bytearray(dae_configuration)
-        self._apply_config_flag(state_flag)
-        # FUN_40054f38 saves the image after +2/+3 were set; MEngine reads it back.
+
+        if self.config_initializer_called:
+            self._apply_config_flag(state_flag)
+
+        # On the zero-low-byte path, FUN_40054f38 saves the image after +2/+3
+        # were set; MEngine reads the persisted image back.
         if mengine_local_structure is None:
             mengine_local_structure = bytes(self._shm)
 
@@ -142,7 +160,9 @@ class DaeSharedMemoryFlow:
             raise ValueError("MEngine local structure must be exactly 0xf0 bytes")
 
         self.local_structure = bytes(mengine_local_structure)
-        if self.registry.create(SHM_ID, SHM_BASE_POINTER, DAE_CONFIG_BYTES) != 0:
+        if self.config_initializer_called and self.registry.create(
+            SHM_ID, SHM_BASE_POINTER, DAE_CONFIG_BYTES
+        ) != 0:
             raise RuntimeError("shared-memory registry has no free slot")
 
     @property
@@ -235,6 +255,7 @@ class FirmwareEqAudioSession:
         *,
         state_flag: int,
         dae_configuration: bytes,
+        config_entry_parameter: int = 0,
         custom_gains: Sequence[int],
         engine_active: bool | None = None,
         mengine_local_structure: bytes | None = None,
@@ -243,6 +264,7 @@ class FirmwareEqAudioSession:
         self.flow = DaeSharedMemoryFlow(
             state_flag=state_flag,
             dae_configuration=dae_configuration,
+            config_entry_parameter=config_entry_parameter,
             engine_active=engine_active,
             mengine_local_structure=mengine_local_structure,
             registry=registry,

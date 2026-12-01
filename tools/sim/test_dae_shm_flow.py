@@ -8,6 +8,7 @@ from dae_shm_flow import (
     SHM_ID,
     DaeSharedMemoryFlow,
     FirmwareEqAudioSession,
+    config_entry_calls_dae_initializer,
     mmm_mp_pp_dsp_name,
     mmm_pp_pp_dsp_name,
 )
@@ -73,6 +74,26 @@ class DspNameTests(unittest.TestCase):
 
 
 class ConfigBootTests(unittest.TestCase):
+    def test_dae_initializer_is_reached_only_when_entry_low_byte_is_zero(self):
+        for parameter in (0, 0x100, 0x123400):
+            with self.subTest(parameter=parameter):
+                self.assertTrue(config_entry_calls_dae_initializer(parameter))
+
+        for parameter in (1, 0x101, 0x123401):
+            with self.subTest(parameter=parameter):
+                self.assertFalse(config_entry_calls_dae_initializer(parameter))
+
+    def test_nonzero_entry_low_byte_skips_config_shm_initializer_effects(self):
+        flow = DaeSharedMemoryFlow(
+            state_flag=1,
+            dae_configuration=dae_with_marker(),
+            config_entry_parameter=1,
+        )
+
+        self.assertFalse(flow.config_initializer_called)
+        self.assertEqual(flow.shared_memory[2:4], bytes([0, 0]))
+        self.assertEqual(flow.registry.attach(SHM_ID), 0)
+
     def test_state_flag_one_writes_plus_two_and_registers_id_three(self):
         flow = DaeSharedMemoryFlow(
             state_flag=1,
