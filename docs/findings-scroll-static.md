@@ -45,6 +45,13 @@ the caller/resource path or from another image component.
   effect: the provider clips below that length, the marquee reads a different
   buffer than the row slot, or the neighbor row is repainted from fresh data
   before it is shown.
+  Second device observation (user report, 2026-12-01): two test folders in
+  `Music` with 22 characters (`Test22_` + 15 `A`) and 40 characters (`Test40_`
+  + 33 `B`) showed no overflow or corruption of the following row. A 22-unit
+  name with a leading BOM reaches byte 46, so this removes the "names were too
+  short" explanation for those lengths and leaves the provider-clip, separate
+  buffer, or repaint explanations. The row-slot overrun is not an observed
+  defect on the device; the p-code result stays a synthetic-buffer fact only.
 
 The host contract for this preparation step is `prepare_marquee_utf16()` in
 `tools/sim/listbox.py`. Its tests preserve the byte-level boundary, leading
