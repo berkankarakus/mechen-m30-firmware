@@ -31,7 +31,13 @@ from kernel_ops import (
 LIBC_MODULE_ID = 0x10
 KERNEL_MODULE_ID = 0x0F
 UDISK_MODULE_ID = 0x01
-OBSERVED_MODULE_IDS = frozenset({UDISK_MODULE_ID, KERNEL_MODULE_ID, LIBC_MODULE_ID})
+MODULE_40_ID = 0x40
+OBSERVED_MODULE_IDS = frozenset({
+    UDISK_MODULE_ID,
+    KERNEL_MODULE_ID,
+    LIBC_MODULE_ID,
+    MODULE_40_ID,
+})
 EXCEPTION_EPC_SAVE_ADDRESS = 0x00013DD8
 EXCEPTION_RA_SAVE_ADDRESS = 0x00013DDC
 EXCEPTION_HANDLER_TARGET = 0xBFC06D6C
@@ -248,13 +254,13 @@ class FirmwareBreak0Boundary:
         return sum(call.module_id == LIBC_MODULE_ID for call in self.calls)
 
     def service_effect(self, call: Break0Call) -> None:
-        """Reject service execution until the fixed-ROM dispatcher is known."""
+        """Reject service execution when the module operation is unresolved."""
 
         if call.module_id not in OBSERVED_MODULE_IDS:
             raise ValueError(f"unknown firmware module: 0x{call.module_id:x}")
 
         raise NotImplementedError(
-            f"fixed-ROM service effect for module 0x{call.module_id:x} is unresolved"
+            f"module service effect for module 0x{call.module_id:x} is unresolved"
         )
 
 

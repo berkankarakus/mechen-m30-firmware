@@ -18,6 +18,7 @@ from usound_callback import (
     FirmwareBreak0Boundary,
     KERNEL_MODULE_ID,
     LIBC_MODULE_ID,
+    MODULE_40_ID,
     UDISK_MODULE_ID,
     Break0ExceptionContext,
     UsoundCallbackBoundary,
@@ -176,6 +177,18 @@ class UsoundCallbackBoundaryTests(unittest.TestCase):
 
         self.assertEqual(call.module_id, UDISK_MODULE_ID)
         self.assertEqual(call.args, (0, 0, 0, 3))
+
+        with self.assertRaises(NotImplementedError):
+            boundary.service_effect(call)
+
+    def test_manager_module_40_poll_records_abi_without_inventing_effect(self) -> None:
+        boundary = FirmwareBreak0Boundary()
+        arguments = (0xFF00, 0x10003EF0, 4, 3)
+
+        call = boundary.trap(MODULE_40_ID, arguments)
+
+        self.assertEqual(call.module_id, MODULE_40_ID)
+        self.assertEqual(call.args, arguments)
 
         with self.assertRaises(NotImplementedError):
             boundary.service_effect(call)

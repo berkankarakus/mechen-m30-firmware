@@ -490,6 +490,34 @@ decoder side). No file has a header slot byte of `0x40..0x43`: the `.al`
 members are registered by the loaders in operations 1 and 2, not by a slot
 header. The mapping is not proven.
 
+### `manager.ap` module `0x40`, selector 3
+
+`manager.ap` (SHA-256
+`d94d2406d5e88efee1ffacff2d399ce7d865410ac7458efdb9f185eae359af7a`)
+contains a resident import stub at `0xbfc13df0` with the exact MIPS16 bytes
+for `li v1,0x40; break 0`. `FUN_7f296200` calls it in a polling loop with
+`a0=0xff00`, `a1=&byte`, `a2=4`, and `a3=3`. A nonzero result leads to a
+kernel delay request `(5,0,0,0x31)` before polling again; zero exits the loop
+and returns the byte. The caller `FUN_7f296244` stores that byte at the manager
+state pointer's `+0x14`.
+
+`tools/ghidra/run_manager_module40_op3_probe.sh` executes the real polling-loop
+instructions. With synthetic module returns `1` then `0`, it observes two
+module calls and one kernel delay. The M30 code's control flow and arguments
+are VERIFIED; what selector 3 means and what the module does with `0xff00` are
+UNKNOWN. The PD196 SDK groups slot `0x40` under `mmm_id/mr/vp` commands, which
+is only an SDK hint, not an M30 semantic identification. Static decompile of
+the caller `FUN_7f1d6200` shows it invokes `FUN_7f296244` for incoming message
+`0x208`, then copies the returned byte to the response structure at `+4` and
+calls a kernel service. This ties the poll to the `0x208` request/response path;
+the message's external meaning remains UNKNOWN. The host break-0 boundary
+classifies module id `0x40` as observed but leaves `service_effect()` unresolved,
+so this evidence does not add a guessed module result. Reproduce the poll with:
+
+```sh
+bash tools/ghidra/run_manager_module40_op3_probe.sh
+```
+
 ## aud_dev table 18 internal state
 
 `tools/sim/auddev_dae_update.py` (tests `test_auddev_dae_update.py`) encodes the
