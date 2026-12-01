@@ -26,6 +26,7 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
     private static final long STACK = RAM + 0x4000L;
     private static final long STATE = 0x9fc34000L;
     private static final long SPEAKER_BUFFER = 0x9fbe0000L;
+    private static final long SPEAKER_TABLE_SOURCE = 0x001f0000L;
     private static final long FILE_NAME_FAR_POINTER = 0x2c149958L;
     private static final long FILE_HANDLE = 0x1234L;
     private static final String EXPECTED_SHA256 =
@@ -35,6 +36,7 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
     private Memory memory;
     private int copies;
     private int fileReads;
+    private int ramReads;
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -102,7 +104,7 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
         emulator.writeRegister("pc", returnAddress & ~1L);
     }
 
-    private void handleVfs(EmulatorHelper emulator) throws Exception {
+    private void handleFileAndVmService(EmulatorHelper emulator) throws Exception {
         long a0 = register(emulator, "a0");
         long a1 = register(emulator, "a1");
         long a2 = register(emulator, "a2");
@@ -138,13 +140,29 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
             return;
         }
 
+        if (a3 == 0x12) {
+            require(a0 == SPEAKER_BUFFER || a0 == SPEAKER_BUFFER + 0x10,
+                String.format("unexpected RAM-table destination 0x%08x", a0));
+            long expectedSource = SPEAKER_TABLE_SOURCE + ramReads * 8L;
+            require(a1 == expectedSource && a2 == 8,
+                String.format("unexpected VM read source/size 0x%08x/%d", a1, a2));
+            byte[] payload = new byte[(int)a2];
+            Arrays.fill(payload, (byte)(0x60 + ramReads));
+            emulator.writeMemory(address(a0), payload);
+            calls.add(String.format("vm-read(src=0x%08x,dst=0x%08x,len=%d)", a1, a0, a2));
+            ramReads++;
+            returnFromExternal(emulator, a2);
+            return;
+        }
+
         throw new Exception(String.format("unexpected VFS operation 0x%08x", a3));
     }
 
-    private void runCase() throws Exception {
+    private void runCase(boolean fileBacked) throws Exception {
         byte[] input = new byte[0xf0];
         input[7] = 1;
         input[8] = 1;
+        input[0x93] = (byte)(fileBacked ? 0 : 1);
         input[0x94] = 2;
         input[0x95] = 0;
         for (int band = 0; band < 16; band++) {
@@ -167,6 +185,7 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
         calls.clear();
         copies = 0;
         fileReads = 0;
+        ramReads = 0;
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         try {
             emulator.registerCallOtherCallback("setISAMode", new BreakCallBack() {
@@ -190,15 +209,19 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
                 long pc = register(emulator, "pc") & ~1L;
                 if (pc == STOP) {
                     require(register(emulator, "v0") == 0, "speaker-compensation path failed");
-                    require(fileReads == 2, "expected two speaker table reads");
+                    require(fileReads == (fileBacked ? 2 : 0), "speaker file-read count mismatch");
+                    require(ramReads == (fileBacked ? 0 : 2), "speaker RAM-read count mismatch");
                     require(copies == 16, "expected the subsequent 16 EQ band copies");
-                    calls.forEach(call -> println("SPEAKER VFS " + call));
-                    println("AUDDEV SPEAKER-COMPENSATION P-CODE PASS file-read-count=2 eq-copies=16 synthetic=vfs,memcpy");
+                    calls.forEach(call -> println("SPEAKER IO " + call));
+                    println(String.format("SPEAKER CASE source=%s reads=%d eq-copies=%d",
+                        fileBacked ? "spk_comp.dat" : "RAM-table",
+                        fileBacked ? fileReads : ramReads,
+                        copies));
                     return;
                 }
 
                 if (pc == VFS_STUB) {
-                    handleVfs(emulator);
+                    handleFileAndVmService(emulator);
                     continue;
                 }
 
@@ -254,6 +277,8 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
         mapWritable(memory, "auddev_speaker_probe_ram", RAM, 0x5000, true);
         mapWritable(memory, "auddev_speaker_probe_state", STATE, 0x200, false);
         mapWritable(memory, "auddev_speaker_probe_file_buffers", SPEAKER_BUFFER, 0x100, false);
-        runCase();
+        runCase(true);
+        runCase(false);
+        println("AUDDEV SPEAKER-COMPENSATION P-CODE PASS paths=file+RAM reads=2 each eq-copies=16 synthetic=vfs,VM_READ,memcpy");
     }
 }
