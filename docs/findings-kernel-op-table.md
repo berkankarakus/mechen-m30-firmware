@@ -254,8 +254,14 @@ module images and this does not establish which loader selects either one.
 The `mmm_mp` probe also observed one op-`0x33`/`0x34` pair. Its SHM handle,
 libc operations `0x01/0x12/0x17`, scheduler services and op-`0x4a` result are
 synthetic; op-`0x01` was modeled as a bounded fill, while `0x12` and `0x17`
-were return-only stubs. The other two initializers and all four task entry
-loops were decompiled but not executed. `adhifi.al` and
+were return-only stubs. `mmm_mr`'s `FUN_50012500` was then executed by
+`run_mmm_mr_init_registration_probe.sh` with module-5 ops `0x01/0x17`,
+scheduler ops `0x33/0x34`, and task-create op `0x4a` stubbed. Both synthetic
+op-`0x4a` outcomes were tested: result 0 returns context `0x9fc11248`; result
+`-1` returns null. Both paths registered entry `0xbfc10d49`, argument
+`0x9fc11248`, stack top `0x9fc1c480`, size `0x500`, id `3`, flags `0xff`, and
+unlocked the scheduler. No task callback was run. Only `mmm_bp`'s initializer
+and all four task-entry loops remain decompile-only. `adhifi.al` and
 `mmm_id.al` produced no literal `li a3,0x4a` hit; op selection by a register or
 computed syscall is outside that scan. Whether any applet initializer is
 selected by the runtime loader remains UNKNOWN.
