@@ -132,6 +132,41 @@ Bank B0 of `kernel.drv`, read with the repo's `MapSegments.java`/`DumpAt.java`:
   is not shown by this code (UNKNOWN). None of these operations touches shared
   memory id 3.
 
+## Operations 0x43 and 0x44: copy registry
+
+`tools/ghidra/run_kernel_copy_registry_ops_probe.sh` executes the real MIPS16
+bank-6 code from the hash-pinned `kernel.drv`:
+
+- `0x43` (`FUN_00009078`) uses the four-entry registry at `0x13d38`, separate
+  from the eight-entry SHM registry at `0x13d58`. It records `{id, 0x10,
+  u16 length, source pointer}`, copies `length` bytes from `source` to
+  `source + length`, and returns that end address.
+- `0x44` (`FUN_0000911c`) looks up the id in the four-entry registry, marks
+  its record free (`id = 0xff`), and returns zero.
+
+The probe verified one register/copy/delete cycle with id `0x23`, length 4,
+and bytes `12 34 56 78`. The IRQ save/restore calls and ROM `memcpy` at
+`0xbfc04635` are synthetic; the copy callback performs the requested memory
+copy. A `FindA3Ops.java` scan of all 16 community `.ap`/`.al` members found no
+direct `li a3,0x43` or `li a3,0x44` call sites. This negative result does not
+exclude computed operation values or code outside that corpus.
+
+## Operation 0x42: scaled timer interval
+
+The hash-pinned `kernel.drv` resident function `FUN_bfc08224` calls ROM
+`0xbfc04fd8` for a tick value, divides by the byte pointed to by
+`0xbfc08268`, then doubles the quotient. With `a0=0`, it saves this scaled
+value at the address pointed to by `0xbfc0826c` and returns it. With nonzero
+`a0`, it returns the elapsed difference from that saved value, including the
+counter-wrap adjustment.
+
+`tools/ghidra/run_kernel_timer_probe.sh` executes the real MIPS16 function and
+verifies capture, elapsed-time and wrap paths. The ROM tick provider and the
+divisor byte are synthetic (the probe uses divisor 10); therefore the exact
+tick unit and the real runtime divisor remain UNKNOWN. The code supports
+calling this a timer-interval operation, but does not identify its product
+purpose.
+
 ## Operations 0x47, 0x48, 0x49 and 0x4a, 0x4b
 
 Bank A6 of `kernel.drv`, decompiled and executed with
@@ -144,8 +179,12 @@ Bank A6 of `kernel.drv`, decompiled and executed with
 - `0x48` delete (`a0` id): frees the slot.
 - A second create with the same id is not checked: it takes another slot and
   attach returns the first match (decompile only, not executed).
-- `0x4b` is a guarded debug print (`flag & 2` then `flag |= 4`, call, clear),
-  not a panic.
+- `0x4b` is a guarded debug-output wrapper (`flag & 2` then `flag |= 4`, call,
+  clear), not a panic. `0x4c` is the lower guard: it calls ROM
+  `0xbfc04a2c` only when `flag & 2` is set and `flag & 4` is clear.
+  `tools/ghidra/run_kernel_debug_print_guard_probe.sh` executes both real
+  resident functions and verifies the direct `0x4c` cases (flags 0, 2, 6)
+  plus the `0x4b` wrapper case (flag 2); the debug-output targets are synthetic.
 - `0x4a` (bank B0 `0x9944`) is a task create: it records `{entry, argument,
   stack top, u16 size}`, fills the stack with `0x5a`, stores `{addr & 0x3ffff,
   size}` in an eight-slot table and calls ROM `0xbfc069e1`. `mmm_bp`/`mmm_pp`
