@@ -74,3 +74,22 @@ across overlays. **UNKNOWN:** No other `0xf0`-byte op-`0x13` call appeared in
 the 2300 mapped functions scanned across these five overlays. Calls with
 different lengths, computed operands, or code outside this mapping are not
 eliminated.
+
+### Driver literal cross-check
+
+The raw little-endian byte sequence `00 00 0f 00` also occurs in several
+drivers. **VERIFIED:** the `cards.drv` matches at file `0x12d4` and `0x14e0`
+map to data read by `FUN_bfc28f50` and `FUN_bfc29200`; the former is in the
+controller setup path and the latter in the card-capacity calculation. Neither
+match is a call argument to the persistent-write service. In `card.drv`, the
+match at `0x1420` has no Ghidra reference in the mapped resident segments; the
+match at `0x15f8` is referenced by the card-capacity routine `FUN_bfc28918`, but its
+role as a record ID is not established. These results do not identify a
+driver-side writer.
+
+The `aud_dev.drv` byte match at `0x27b2` is unaligned and falls within a series
+of 16-bit table values, so it is not evidence of a 32-bit record ID. The
+aligned `kernel.drv` match at `0x1f4c` is in bank A7 (window address `0x924c`)
+and has no Ghidra reference in the mapped resident segment and A7 bank; its
+meaning remains **UNKNOWN**. These are bounded xref checks, not proof that no
+other driver code can write the DAE record.
