@@ -203,3 +203,22 @@ the message-handler table at file `0x1b14..0x1b60` points `0x311` PLAY at
   not resolved; `0x9fc156cc` appears in `music.ap` and `setting.ap` only).
 * UNKNOWN: what writes `0x9fc156cc`, `0x9fc15414`, `0x9fc15420` and
   `0x9fc15424` during playback, and what `FUN_400d4edc` does with the event.
+
+### The status block at `0x9fc156cc` (static, 2026-12-01)
+
+* VERIFIED (decompile): in the refresh `FUN_40154ddc`, after the PLAY wrapper at
+  `0xbfc16589` returns, the function calls `FUN_40155350(0x9fc156cc)` with that
+  block as its argument, so the block is refreshed right after a PLAY send.
+  The same function reports UI state `0x1004` from the block: byte 0 equal to 4
+  gives 2 when byte `+2` is 1 and 3 otherwise; byte 0 equal to 2 gives 1;
+  anything else gives 0. The block is therefore an engine play-status record
+  (byte 0 = status, with 4 and 2 as the active values), not a flag owned by the
+  UI.
+* VERIFIED: the open-error reporter near `0x400d4cfe` maps byte `+3` of the
+  same block to message codes (`+3 == 2` → `0x8019`, `1` → `0x801a`, `6` →
+  `0x29`, other → `0x801b`), so `+3` carries an error or result class.
+* INFERENCE: the main-loop end-of-track flag `0x200` (previous section) tests
+  byte 0 == 4 on this block together with the counters at `0x9fc15414` and the
+  equal-pair `0x9fc15420`/`0x9fc15424`. Which side writes byte 0 (the reply of
+  the status wrapper or MEngine) is UNKNOWN; the block is referenced only from
+  `music.ap` and `setting.ap`.
