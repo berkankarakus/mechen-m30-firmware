@@ -60,7 +60,19 @@ the caller/resource path or from another image component.
   the 40-character name reaches the marquee in full. A discriminating folder,
   `T40_1234567890ABCDEFGHIJKLMNOPQRSTU_END` (39 characters, ending in `_END`),
   was added to `Music`; if the scroll reaches `_END`, nothing clips at 25 units,
-  and if it stops near `...MNOP`, the provider clips. Result not yet reported.
+  and if it stops near `...MNOP`, the provider clips.
+  Result (user report, 2026-12-01): the text is cut at `...GHI` while the
+  marquee keeps scrolling. Counting `T40_1234567890ABCDEFGHI` gives 23
+  characters; with a leading BOM and the terminator that is 25 UTF-16 units,
+  exactly the capacity requested from the provider. DEVICE OBSERVATION: the
+  name is clipped at the 25-unit request, and the marquee scrolls over the
+  clipped text. This reverses the reading of the third observation above: the
+  provider (or its helper) does clip, which is why the 40-character names never
+  reached the slot overrun. INFERENCE: the clipped 23-character name has its
+  terminator at byte 48, the case the p-code probe shows writing `20 00 00` into
+  the next slot; the user saw no damage to the following row, so either the
+  next row is repainted from fresh data or the probe's synthetic row layout
+  differs from the real one. Not resolved.
 
 The host contract for this preparation step is `prepare_marquee_utf16()` in
 `tools/sim/listbox.py`. Its tests preserve the byte-level boundary, leading
