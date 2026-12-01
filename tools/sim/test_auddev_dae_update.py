@@ -1,6 +1,11 @@
 import unittest
 
-from auddev_dae_update import BAND_BYTES, AudDevDaeState, apply_dae_update
+from auddev_dae_update import (
+    BAND_BYTES,
+    AudDevDaeBusyError,
+    AudDevDaeState,
+    apply_dae_update,
+)
 from dsp_model import DAE_CONFIG_BYTES
 from m30_model import build_firmware_eq_structure
 
@@ -61,6 +66,57 @@ class UnmodeledPathTests(unittest.TestCase):
     def test_busy_entry_state_is_refused(self):
         with self.assertRaises(NotImplementedError):
             apply_dae_update(AudDevDaeState(busy_28=1), rock_structure(0), 44100)
+
+    def test_busy_gate_cleared_by_one_synthetic_delay_resumes_update(self):
+        delay_calls = 0
+
+        def clear_gate_after_delay():
+            nonlocal delay_calls
+            delay_calls += 1
+            return 0
+
+        structure = rock_structure(0)
+        result = apply_dae_update(
+            AudDevDaeState(busy_28=1),
+            structure,
+            44100,
+            delay_and_read_busy_gate=clear_gate_after_delay,
+        )
+
+        self.assertEqual(delay_calls, 1)
+        self.assertEqual(result.bands, structure[0x10:0x90])
+        self.assertEqual((result.eq_flag_3a, result.busy_28), (1, 1))
+
+    def test_busy_gate_still_set_after_one_delay_returns_measured_failure(self):
+        delay_calls = 0
+
+        def keep_gate_set_after_delay():
+            nonlocal delay_calls
+            delay_calls += 1
+            return 1
+
+        with self.assertRaises(AudDevDaeBusyError) as context:
+            apply_dae_update(
+                AudDevDaeState(busy_28=1),
+                rock_structure(0),
+                44100,
+                delay_and_read_busy_gate=keep_gate_set_after_delay,
+            )
+
+        self.assertEqual(delay_calls, 1)
+        self.assertEqual(context.exception.return_code, -1)
+        self.assertEqual(context.exception.delay_calls, 1)
+
+    def test_busy_delay_callback_must_return_one_byte_gate_value(self):
+        for invalid_gate in (-1, 0x100, "0"):
+            with self.subTest(invalid_gate=invalid_gate):
+                with self.assertRaises(ValueError):
+                    apply_dae_update(
+                        AudDevDaeState(busy_28=1),
+                        rock_structure(0),
+                        44100,
+                        delay_and_read_busy_gate=lambda: invalid_gate,
+                    )
 
     def test_speaker_compensation_is_refused(self):
         structure = bytearray(rock_structure(0))

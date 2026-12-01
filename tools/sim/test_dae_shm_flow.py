@@ -3,6 +3,7 @@ import struct
 import unittest
 from pathlib import Path
 
+from auddev_dae_update import AudDevDaeState
 from dae_shm_flow import (
     SHM_BASE_POINTER,
     SHM_ID,
@@ -320,6 +321,27 @@ class FirmwareEqAudioSessionTests(unittest.TestCase):
         self.assertEqual(session.last_auddev_state.eq_flag_3a, 1)
         self.assertEqual(session.last_auddev_state.busy_28, 1)
         self.assertEqual(session.last_auddev_state.drc_flag_40, 0)
+
+    def test_play_accepts_explicit_busy_gate_observation(self):
+        session = self.make()
+        delay_calls = 0
+
+        def clear_gate_after_delay():
+            nonlocal delay_calls
+            delay_calls += 1
+            return 0
+
+        self.assertEqual(
+            session.play(
+                44100,
+                auddev_input=AudDevDaeState(busy_28=1),
+                delay_and_read_busy_gate=clear_gate_after_delay,
+            ),
+            "adppdrc.dsp",
+        )
+
+        self.assertEqual(delay_calls, 1)
+        self.assertEqual(session.last_auddev_state.busy_28, 1)
         self.assertEqual(
             session.last_auddev_state.bands,
             session.flow.shared_memory[0x10:0x90],

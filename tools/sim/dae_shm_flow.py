@@ -56,7 +56,7 @@ the audible effect of any DSP.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from auddev_dae_update import AudDevDaeState, apply_dae_update
 from dsp_model import (
@@ -325,6 +325,7 @@ class FirmwareEqAudioSession:
         sample_rate_hz: int,
         *,
         auddev_input: AudDevDaeState | None = None,
+        delay_and_read_busy_gate: Callable[[], int] | None = None,
     ) -> str:
         self.last_dsp_name = self.flow.play(sample_rate_hz)
         input_state = auddev_input if auddev_input is not None else AudDevDaeState()
@@ -335,6 +336,7 @@ class FirmwareEqAudioSession:
             input_state,
             self.flow.shared_memory,
             sample_rate_hz,
+            delay_and_read_busy_gate=delay_and_read_busy_gate,
         )
 
         return self.last_dsp_name

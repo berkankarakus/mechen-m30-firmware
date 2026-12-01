@@ -14,6 +14,7 @@ import json
 import argparse
 import struct
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -56,7 +57,12 @@ class EqAudioSession(Protocol):
     def music_start(self, stored_selector: int, *, engine_playing: bool) -> bool:
         ...
 
-    def play(self, sample_rate_hz: int) -> str:
+    def play(
+        self,
+        sample_rate_hz: int,
+        *,
+        delay_and_read_busy_gate: Callable[[], int] | None = None,
+    ) -> str:
         ...
 
     def trace(self) -> dict[str, object]:
@@ -161,9 +167,20 @@ class M30PreviewSession:
 
         return self.eq.music_start(stored_selector, engine_playing=engine_playing)
 
-    def play_with_eq(self, sample_rate_hz: int) -> str:
+    def play_with_eq(
+        self,
+        sample_rate_hz: int,
+        *,
+        delay_and_read_busy_gate: Callable[[], int] | None = None,
+    ) -> str:
         if self.eq is None:
             raise RuntimeError("EQ/DAE host model is not configured")
+
+        if delay_and_read_busy_gate is not None:
+            return self.eq.play(
+                sample_rate_hz,
+                delay_and_read_busy_gate=delay_and_read_busy_gate,
+            )
 
         return self.eq.play(sample_rate_hz)
 

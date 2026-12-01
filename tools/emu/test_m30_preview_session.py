@@ -234,6 +234,40 @@ class M30PreviewSessionTests(unittest.TestCase):
         self.assertEqual(trace["auddev"]["eq_flag_3a"], 0)
         self.assertEqual(trace["auddev"]["band_bytes"], 0x80)
 
+    def test_busy_gate_callback_is_forwarded_to_the_injected_eq_model(self) -> None:
+        class BusyGateAwareEq:
+            def __init__(self) -> None:
+                self.received_callback = None
+
+            def play(self, sample_rate_hz, *, delay_and_read_busy_gate=None):
+                self.sample_rate_hz = sample_rate_hz
+                self.received_callback = delay_and_read_busy_gate
+
+                return "modeled-dsp"
+
+        eq = BusyGateAwareEq()
+        session = self.make_session(eq=eq)
+        callback = lambda: 0
+
+        self.assertEqual(
+            session.play_with_eq(
+                44100,
+                delay_and_read_busy_gate=callback,
+            ),
+            "modeled-dsp",
+        )
+        self.assertEqual(eq.sample_rate_hz, 44100)
+        self.assertIs(eq.received_callback, callback)
+
+    def test_play_without_busy_callback_keeps_legacy_eq_model_compatible(self) -> None:
+        class LegacyEq:
+            def play(self, sample_rate_hz):
+                return f"legacy-{sample_rate_hz}"
+
+        session = self.make_session(eq=LegacyEq())
+
+        self.assertEqual(session.play_with_eq(44100), "legacy-44100")
+
     def test_session_rejects_eq_actions_without_an_injected_model(self) -> None:
         session = self.make_session()
 

@@ -23,6 +23,7 @@ of guessing. This describes aud_dev's internal bytes only, not DSP output.
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from dsp_model import DAE_CONFIG_BYTES, DAE_EQ_MAX_SAMPLE_RATE_HZ
@@ -46,12 +47,26 @@ class AudDevDaeState:
             raise ValueError("aud_dev band copy must be exactly 0x80 bytes")
 
 
+class AudDevDaeBusyError(RuntimeError):
+    """The measured one-delay retry returned ``-1`` because the gate stayed set."""
+
+    return_code = -1
+    delay_calls = 1
+
+
 def apply_dae_update(
     state: AudDevDaeState,
     dae_configuration: bytes,
     sample_rate_hz: int,
+    *,
+    delay_and_read_busy_gate: Callable[[], int] | None = None,
 ) -> AudDevDaeState:
-    """Return the state after one ``a0 == 1`` update at the given sample rate."""
+    """Return the state after one ``a0 == 1`` update at the given sample rate.
+
+    A nonzero busy gate reaches one kernel delay call. The callback is a
+    synthetic external boundary that returns the gate byte observed after that
+    delay; it does not model the kernel delay service's return value or timing.
+    """
     if len(dae_configuration) != DAE_CONFIG_BYTES:
         raise ValueError("DAE configuration must be exactly 0xf0 bytes")
 
@@ -59,7 +74,28 @@ def apply_dae_update(
         raise ValueError("sample rate must be a positive integer")
 
     if state.busy_28 != 0:
-        raise NotImplementedError("the busy path calls a ROM delay service")
+        if delay_and_read_busy_gate is None:
+            raise NotImplementedError(
+                "the busy path requires a synthetic delay/gate callback"
+            )
+
+        busy_gate_after_delay = delay_and_read_busy_gate()
+        if not isinstance(busy_gate_after_delay, int) or not (
+            0 <= busy_gate_after_delay <= 0xFF
+        ):
+            raise ValueError("post-delay busy gate must fit an unsigned byte")
+
+        if busy_gate_after_delay != 0:
+            raise AudDevDaeBusyError(
+                "aud_dev returned -1 after one delay with the busy gate set"
+            )
+
+        state = AudDevDaeState(
+            eq_flag_3a=state.eq_flag_3a,
+            busy_28=0,
+            drc_flag_40=state.drc_flag_40,
+            bands=state.bands,
+        )
 
     if dae_configuration[0x08] == 1:
         raise NotImplementedError("the speaker-compensation path reads a file")
