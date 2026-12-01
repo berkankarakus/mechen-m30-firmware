@@ -214,6 +214,7 @@ class M30PreviewSessionTests(unittest.TestCase):
         eq = FirmwareEqAudioSession(
             state_flag=1,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
             custom_gains=(0, 0, 0, 0, 0, 0, 0),
         )
         session = self.make_session(eq=eq)

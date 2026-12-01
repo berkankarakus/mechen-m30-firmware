@@ -98,6 +98,7 @@ class ConfigBootTests(unittest.TestCase):
         flow = DaeSharedMemoryFlow(
             state_flag=1,
             dae_configuration=dae_with_marker(),
+            config_entry_parameter=0,
         )
         self.assertEqual(flow.shared_memory[2:4], bytes([1, 0]))
         self.assertEqual(flow.shared_memory[0x20], 0xAB)
@@ -109,7 +110,8 @@ class ConfigBootTests(unittest.TestCase):
                 flow = DaeSharedMemoryFlow(
                     state_flag=state_flag,
                     dae_configuration=dae_with_marker(),
-                        )
+                    config_entry_parameter=0,
+                )
                 self.assertEqual(flow.shared_memory[2:4], bytes([0, 1]))
 
     def test_rejects_wrong_sized_structures(self):
@@ -117,13 +119,15 @@ class ConfigBootTests(unittest.TestCase):
             DaeSharedMemoryFlow(
                 state_flag=1,
                 dae_configuration=bytes(0x10),
-                )
+                config_entry_parameter=0,
+            )
 
         with self.assertRaises(ValueError):
             DaeSharedMemoryFlow(
                 state_flag=1,
                 dae_configuration=bytes(DAE_CONFIG_BYTES),
-                    mengine_local_structure=bytes(0x10),
+                config_entry_parameter=0,
+                mengine_local_structure=bytes(0x10),
             )
 
 
@@ -132,6 +136,7 @@ class BuilderGateTests(unittest.TestCase):
         return DaeSharedMemoryFlow(
             state_flag=state_flag,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
             engine_active=active,
             mengine_local_structure=local,
         )
@@ -192,10 +197,11 @@ class BuilderGateTests(unittest.TestCase):
 
 
 class PlayTests(unittest.TestCase):
-    def test_default_config_opens_adppdrc_below_and_audiopp_above_48_khz(self):
+    def test_zero_low_byte_entry_opens_adppdrc_below_and_audiopp_above_48_khz(self):
         flow = DaeSharedMemoryFlow(
             state_flag=1,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
         )
         self.assertEqual(flow.play(44100), "adppdrc.dsp")
         self.assertEqual(flow.play(48000), "adppdrc.dsp")
@@ -206,6 +212,7 @@ class PlayTests(unittest.TestCase):
         flow = DaeSharedMemoryFlow(
             state_flag=0,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
         )
         self.assertEqual(flow.play(44100), "adppext.dsp")
         self.assertEqual(flow.play(96000), "adppext.dsp")
@@ -215,6 +222,7 @@ class PlayTests(unittest.TestCase):
         flow = DaeSharedMemoryFlow(
             state_flag=2,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
         )
         self.assertTrue(flow.engine_active)
         self.assertEqual(flow.play(44100), "adppext.dsp")
@@ -226,6 +234,7 @@ class PlayTests(unittest.TestCase):
         flow = DaeSharedMemoryFlow(
             state_flag=1,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
         )
         self.assertEqual(flow.shared_memory[7], 0)
         flow.play(44100)
@@ -237,6 +246,7 @@ class MusicStartTests(unittest.TestCase):
         return DaeSharedMemoryFlow(
             state_flag=1,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
         )
 
     def test_start_sends_the_stored_selector(self):
@@ -261,6 +271,7 @@ class FirmwareEqAudioSessionTests(unittest.TestCase):
         return FirmwareEqAudioSession(
             state_flag=state_flag,
             dae_configuration=bytes(DAE_CONFIG_BYTES),
+            config_entry_parameter=0,
             custom_gains=(0, 0, 0, 0, 0, 0, 0),
             engine_active=active,
         )

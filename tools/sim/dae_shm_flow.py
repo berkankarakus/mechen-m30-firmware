@@ -118,14 +118,18 @@ def mmm_pp_pp_dsp_name(shared_memory: bytes) -> str:
 
 
 class DaeSharedMemoryFlow:
-    """Shared-memory state touched by config.ap, MEngine and mmm_mp."""
+    """Model shared DAE state with an explicit config.ap entry parameter.
+
+    The caller that selects the zero-low-byte initializer path is unknown, so
+    the entry parameter is required instead of assuming the initializer runs.
+    """
 
     def __init__(
         self,
         *,
         state_flag: int,
         dae_configuration: bytes,
-        config_entry_parameter: int = 0,
+        config_entry_parameter: int,
         engine_active: bool | None = None,
         mengine_local_structure: bytes | None = None,
         registry: KernelShmRegistry | None = None,
@@ -255,7 +259,7 @@ class FirmwareEqAudioSession:
         *,
         state_flag: int,
         dae_configuration: bytes,
-        config_entry_parameter: int = 0,
+        config_entry_parameter: int,
         custom_gains: Sequence[int],
         engine_active: bool | None = None,
         mengine_local_structure: bytes | None = None,
