@@ -160,3 +160,23 @@ the handler only updates shared MEngine state. How `music.ap` learns that the
 track changed is not shown by this function (UNKNOWN). Candidate paths are the
 shared `0x9fc1a1c8` block, which `music.ap` reads, and the resident event
 queue; neither is traced.
+
+### Consumer of the mode cell `0x9fc15ec4` (static, 2026-12-01)
+
+`FUN_60191368` is the `mengine_file_switch` already named in
+[the artwork-start note](findings-artwork-start.md). The mode cell it writes has
+one reader found in the `mengine.ap` bank at file `0x1800` (VA `0x60090d00`):
+the message-handler table at file `0x1b14..0x1b60` points `0x311` PLAY at
+`FUN_600911b0`, which reads the cell.
+
+* VERIFIED (decompile): `FUN_600911b0` tests the cell. If it equals 4, it sets
+  the flag byte reached through pool slot `0x60091208` to 1, clears `+3` of the
+  structure at `0x9fc15ecc` and clears the cell. Any other value is passed to
+  the helper at pool slot `0x60091204` (the `_play` entry per the artwork note).
+  It then zeroes the cell and replies through `0x60091214` with status
+  `0x8013`.
+* INFERENCE: with `0x9fc1a1c8 + 2 == 1`, an end-of-track `file_switch(0, 4, x)`
+  therefore does not play by itself. The next track starts when a `0x311` PLAY
+  message reaches `FUN_600911b0`, and mode 4 makes that PLAY a no-op reset.
+* UNKNOWN: who sends that `0x311` after an end of track (the `music.ap` side or
+  the resident event queue) is not traced.
