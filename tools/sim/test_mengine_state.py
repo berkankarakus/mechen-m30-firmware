@@ -16,6 +16,16 @@ class MengineState304Tests(unittest.TestCase):
         self.assertEqual(state.field_2e, 0x80)
         self.assertTrue(snapshot_requested)
 
+    def test_mode4_callback_payload_updates_engine_state_without_snapshot(self):
+        state = MengineState304()
+
+        snapshot_requested = state.apply_message(0x44, status=2)
+
+        self.assertEqual(state.field_2b, 0)
+        self.assertEqual(state.field_2c, 4)
+        self.assertEqual(state.field_2e, 0x40)
+        self.assertFalse(snapshot_requested)
+
     def test_status_two_does_not_repeat_transition_when_selection_is_already_three(self):
         state = MengineState304(field_2c=3)
 

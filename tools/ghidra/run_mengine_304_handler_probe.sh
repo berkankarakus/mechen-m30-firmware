@@ -35,6 +35,10 @@ grep -q 'MENGINE 0x304 HANDLER DYNAMIC PASS entry=60110ddc statuses=0,1,2' "$WOR
   cat "$WORK/ghidra.log"
   exit 1
 }
+grep -q 'MENGINE 0x304 CALLBACK PAYLOAD CASE PASS payload=0x44 state=00,04,40 queue=0 mmm=0 ack=1' "$WORK/ghidra.log" || {
+  cat "$WORK/ghidra.log"
+  exit 1
+}
 grep 'MENGINE 0x304 LITERALS' "$WORK/ghidra.log"
 grep 'MENGINE 0x304 HELPER-LITERALS' "$WORK/ghidra.log"
 grep 'MENGINE 0x304 NESTED-LITERALS' "$WORK/ghidra.log"

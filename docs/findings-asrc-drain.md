@@ -241,6 +241,13 @@ requests command `0x1c`, and copies the stubbed snapshot word at output
 `+0x2c == 3`, it writes `0x10`, `3`, and `0x40` but does not request another
 snapshot; the previous `0x9fc15d8c` value is retained.
 
+The separate mode-4 producer probe captures payload `0x44`. Feeding that byte
+to the real handler with synthetic status `2` and prior `+0x2c == 2` produces
+`+0x2b=0`, `+0x2c=4`, and `+0x2e=0x40`; it makes no `mmm_mp` command `0x1c`
+request. This joins the producer and consumer code paths across two p-code
+runs, but the payload transfer, engine status, resident acknowledgement, and
+runtime delivery remain synthetic.
+
 With status `0` and payload `0xa3`, and again with status `1` and payload
 `0x53`, the handler calls the function pointer stored at `0x60110e98`
 (`0x7a052dd9`, MIPS16 tagged). This resolves to the in-binary function

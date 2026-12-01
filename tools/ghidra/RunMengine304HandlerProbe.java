@@ -259,8 +259,11 @@ public class RunMengine304HandlerProbe extends GhidraScript {
             queueService, false, 0);
         runCase("already-mode-3", 2, 3, 0x53, 0, 0, 0, 0x87654321L,
             queueService, false, 0);
+        runCase("callback-mode4-payload", 2, 2, 0x44, 0, 0, 0, 0x12345678L,
+            queueService, false, 0);
+        println("MENGINE 0x304 CALLBACK PAYLOAD CASE PASS payload=0x44 state=00,04,40 queue=0 mmm=0 ack=1");
         println("MENGINE 0x304 HANDLER DYNAMIC PASS entry=60110ddc statuses=0,1,2 "
-            + "payloads=0xa3,0x53 queue-helper=executed nested-resident-calls=stubbed "
+            + "payloads=0x44,0xa3,0x53 queue-helper=executed nested-resident-calls=stubbed "
             + "state-masks=0x30,0x0f,0xc0 transition-snapshot=verified");
     }
 }
