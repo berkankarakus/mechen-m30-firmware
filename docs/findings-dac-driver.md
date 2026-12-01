@@ -165,7 +165,21 @@ Callers (VERIFIED decompile and p-code of the callee):
   byte 0 `music.ap` reads in `FUN_40094d10`). Mode 2 sends operation 3 with 100;
   mode 1 sends operation 3 with `0x51` and issues a kernel debug print; other
   modes send operation 3 with the volume byte; then operation 2 with the volume.
-  What writes those bytes and what modes 1 and 2 mean are UNKNOWN.
+  The RAM structure is the shared application state: its layout matches the
+  public SDK `app_info_state_t` (type, state, app_state, filter key, key lock,
+  sound state, volume at `+6`), which is only a hint. Writers found by a pool
+  scan (`ScanPointerUsers.java`): the volume setter `FUN_486d4800` (library
+  copy in `music.ap`, `setting.ap`, `mainmenu.ap`, `config.ap`) and
+  `FUN_60b50f00` in `mengine.ap` both only store their argument at `+6`; the
+  mode byte `+0x17` is copied from byte `+0x1f` of the persisted settings block
+  by `config.ap` `FUN_40054ccc` at start-up, and `setting.ap` has a three-row
+  menu whose callbacks (`FUN_402d4d4c`, `FUN_402d4d74`, `FUN_402d4d9c`, table
+  at `0x40315544..`) set both bytes to 0, 1 and 2. `setting.sty` contains the
+  English strings `The line level`, `Volume synchronization` and `-6db`
+  (`0x154c..0x159c`); that the three rows are those labels, and which label is
+  which mode, is INFERENCE only (string ids not resolved). MEngine's `_play`
+  also calls `FUN_60b50f18(1, 3, callback)`, which sets the low nibble of the
+  state's sound byte (`+5`) and runs the callback; its DAC relation is UNKNOWN.
 - `mengine.ap` `FUN_60150f14`: operation 6 with `0x80` or `0x88` depending on a
   rate class (result ignored).
 - `usound.ap`: operation 5 (`FUN_40094e88`) and operation 1 with a variable
