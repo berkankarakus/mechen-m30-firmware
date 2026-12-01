@@ -124,6 +124,61 @@ The result should be treated as negative evidence only. Reconstructing a
 caller from guessed service IDs would be lower confidence than the existing
 byte-transfer probe and is not a safe firmware patch target.
 
+## Volume and gain operations (callers found, 2026-12-01)
+
+The earlier caller search was negative because callers do not hold pointers to
+the DAC helpers: they reach the driver through its kernel slot. `drv_dac.drv`'s
+header slot byte is `0x0b`, so each AP carries a `li v1,0x0b; break` stub and
+calls it with `a3` as the operation. `tools/ghidra/FindStubCalls.java` (stub address, pc-relative load, preceding
+`li a0..a3`; run after `LoadAP.java` with the slot as argument) and
+`CallSiteArgs.java` find the callers below (VERIFIED static).
+
+The driver's data segment (`0x9fc16000`, file `0xa00`) holds a nine-entry far
+pointer table at `+0x28`, operations 0..8, all in bank A0 (file `0xb00`, window
+`0x9000`):
+
+| Op | Function | Observed behavior (`tools/ghidra/run_dac_volume_ops_probe.sh`, op 1 to 3) |
+| ---: | --- | --- |
+| 0 | `0x9254` | calls `0x909c` (I2C reset write, 100-tick delay, a 15-entry register table to device `0x34`, 10-tick delay, GPIO bits `0x3c00`) and `0x9000` (GPIO enable, delay, device `0xc0` registers 1, 3, 1, 2 = `0`, `0`, `0xc0`, `0x3f`); returns 1 |
+| 1 | `0x926c` | operation 2 then operation 3 with the same argument; returns 1 |
+| 2 | `0x915c` | device `0x34` register `0x58` = `0xeabd`; device `0xc0` register 2 = `0xc0` for argument 0, else the argument below 27, else `0x1a + ((argument - 0x1a) >> 1)`; returns 0 |
+| 3 | `0x91e4` | device `0x34` register `0x56` = `0xc000` for argument 0, else `(argument * 63 / 100) * 16 - 0x800` as 16 bits; returns 0 |
+| 4, 7, 8 | `0x92b4`, `0x929c`, `0x92a8` | empty |
+| 5 | `0x92c0` | returns 1 |
+| 6 | `0x92cc` | returns whether the argument byte is `0x80` |
+
+The I2C write helper `0x9344` takes `(device, byte0, byte1, byte2, count)`,
+writes `count + 1` bytes with up to ten retries between kernel operations
+`0x2d`/`0x2e` (IRQ save and restore). Argument ranges are not clamped (operation 3
+at 255 wraps; operation 2 at 255 gives `0x8c`), so callers must stay within
+range. Which parts these two devices are, and the register meanings, are
+UNKNOWN (device `0x34` and `0xc0` are I2C addresses as written, not part
+numbers).
+
+Callers (VERIFIED decompile and p-code of the callee):
+
+- `config.ap` boot `FUN_40054f84`: operations 0, then 3 with 0, then 2 with 0
+  (initialize, then mute both stages).
+- `mengine.ap` init `FUN_60051278`: operation 5, then operations 2 and 3 with 0.
+- `mengine.ap` `FUN_60210d00` (volume applier): reads mode byte `+0x17` and
+  volume byte `+6` of the RAM structure at `0x9fc1a1c8` (the same structure whose
+  byte 0 `music.ap` reads in `FUN_40094d10`). Mode 2 sends operation 3 with 100;
+  mode 1 sends operation 3 with `0x51` and issues a kernel debug print; other
+  modes send operation 3 with the volume byte; then operation 2 with the volume.
+  What writes those bytes and what modes 1 and 2 mean are UNKNOWN.
+- `mengine.ap` `FUN_60150f14`: operation 6 with `0x80` or `0x88` depending on a
+  rate class (result ignored).
+- `usound.ap`: operation 5 (`FUN_40094e88`) and operation 1 with a variable
+  argument (`FUN_400950c0`).
+- A shared library routine (`FUN_48d14600` in `music.ap`, `browser.ap`,
+  `mainmenu.ap`, `playlist.ap`, `setting.ap`, `upgrade.ap`) calls operation 5 when
+  a flag byte is 1.
+
+This identifies the volume and gain write path. It does not give the fade curve
+(callers that ramp the argument were not found here), the codec identity or any
+audible behavior, so no volume or fade patch is proposed. Host model:
+`tools/sim/dac_volume.py`.
+
 ## Host byte boundary
 
 `tools/sim/dac_bus.py` now exposes the narrow byte-level slice proven by these
