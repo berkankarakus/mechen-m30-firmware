@@ -133,3 +133,30 @@ event or state update; until then, connecting status 3 to the mode-4 change
 would be speculation. The resident call with selector `0x1c` in `mmm_bp` and
 the `mmm_mp` command byte `0x1c` are separate interfaces and are not treated as
 equivalent based on the numeric value alone.
+
+## MEngine transition handler `FUN_60191368` (static decompile, 2026-12-01)
+
+The poller's `*0xbfc117a8` pointer resolves to `FUN_60191368(a, b, c)` in
+`mengine.ap` (bank `0x60190d00`). The poller calls it as `(0, 4, x)`. Static
+decompile (VERIFIED from the decompile text, not run in p-code):
+
+* It calls a stop helper (`FUN_601910b0`, which issues engine calls with
+  selectors `0x20`, `0x16`, `0x1a` and `0x12` through the resident entry
+  `0xbfc11cc5` on the handle at `0x9fc15c0c`), then `FUN_60150e18` and
+  `FUN_601911b4(b)`, which selects the next track record in the playlist
+  structure at `0x9fc15cb0` (`+0x8e` index wraps to 1 at `+0x8c`).
+* The final branch depends on the byte at `0x9fc1a1c8 + 2`:
+  * equal to 1: it clears `0x9fc15c88 + 0x12`, stores the requested mode `c`
+    (or 4) into the cell `0x9fc15ec4`, and for mode 3 copies `+0x14` to `+8`.
+    It does not call `_play` (`0x60190eed`).
+  * otherwise: it sets `0x9fc15c88 + 0x12 = 1` and calls `_play` unless the
+    mode is 4.
+* No send or post call to `music.ap` appears in this function.
+* A byte search of every module in `analysis/community/fw` finds the address
+  `0x9fc15ec4` only in `mengine.ap`; `music.ap` does not reference it.
+
+Reading: when `+2 == 1` (the same flag the DAE chain uses as "engine active")
+the handler only updates shared MEngine state. How `music.ap` learns that the
+track changed is not shown by this function (UNKNOWN). Candidate paths are the
+shared `0x9fc1a1c8` block, which `music.ap` reads, and the resident event
+queue; neither is traced.
