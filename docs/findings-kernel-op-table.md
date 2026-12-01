@@ -128,6 +128,14 @@ Bank B0 of `kernel.drv`, read with the repo's `MapSegments.java`/`DumpAt.java`:
 - Helpers `0xbfc05125/0xbfc05369` (lock/unlock), `0xbfc043ad/0xbfc04419/
   0xbfc04391` (seek/read/close), `0xbfc04635` (copy), `0xbfc045f5` (fill) are
   ROM; their names are inferred from call shapes.
+- A separate static call-site cross-check now supplies the boot-side call
+  shape: `ker_init.bin` `FUN_bfc321c8` computes tagged bank-0 address
+  `0x2f009409` and calls it with `("manager.ap", 6, 0)`. The address maps
+  to bank-0 operation 0 at `0x9408`; the extracted M30 body at that offset
+  is the YQHX AP loader described above. This establishes a direct extracted
+  `ker_init` → bank-0 operation-0 loader call path and its arguments, but not
+  that natural device boot reaches it. `EXECE_AP` is only the SDK label; the
+  loader behavior comes from the M30 decompile.
 - The manager launch relay is recorded in
   [`manager-201-launch-parameter-2026-12-01`](evidence/manager-201-launch-parameter-2026-12-01/README.md).
   In a hash-pinned MIPS16 probe, manager message byte `+5` is forwarded as
@@ -272,6 +280,21 @@ and all four task-entry loops remain decompile-only. `adhifi.al` and
 `mmm_id.al` produced no literal `li a3,0x4a` hit; op selection by a register or
 computed syscall is outside that scan. Whether any applet initializer is
 selected by the runtime loader remains UNKNOWN.
+
+### Op 0x4a task/guard table p-code boundary probes
+
+Reproduce with: bash tools/ghidra/run_kernel_task_create_probe.sh <kernel.drv> [lookup-slot] [task-id] [entry-a3-sentinel]
+
+This executes the real extracted MIPS16 body at 0x9944; ROM lookup (0xbfc196d0), fill (0xbfc045f5) and task-create (0xbfc069e1) remain synthetic helper boundaries. The default slot result and task ID are synthetic inputs, not claims about the ROM lookup helper's real return value.
+
+For descriptor {entry=0xbfc27735, argument=0x9fc21b08, stack_top=0x9fc1bdf0, size=0x4b0}, the probe passed slot results 2 and 7, plus synthetic out-of-range results 8 and 0xffffffff. Results below 8 wrote the expected {stack_top & 0x3ffff, size} into exactly the selected 8-byte record. Results 8 and 0xffffffff left the eight-record area unchanged, but the real op body still reached synthetic fill and task-create boundaries. This does not prove the ROM lookup helper returns either value in normal use, nor that 0xffffffff is its failure sentinel.
+
+With synthetic slot 2, task IDs 7, 8, 31, 63, 127 and 255 wrote the expected guard word at 0xbfc19974 + id*4; ID 0x103 behaved as ID 3 after the operation's byte mask. The probe compares the full 0x500-byte synthetic region against an expected image, so only the chosen stack record and ID-indexed word may change. This falsifies the simple hypothesis that task IDs are limited to 0–7: the 8-entry stack-record slot and byte-ID guard index are distinct. The formula is observed across the byte range, but the real guard-table extent and valid runtime IDs remain unknown. Literal task-helper callsites in this corpus use IDs 3 and 4; generic AP entry points pass a dynamic *param2 whose runtime values are unresolved. Dispatcher binding and ROM lookup semantics remain unresolved.
+
+At the fill boundary, valid slots overwrite register a3 with 0x3ffff, while out-of-range slots preserve a caller-seeded value; the probe asserts both cases. Its meaning to the ROM fill helper is unknown. At task-create, only the record pointer, ID and flag are treated as explicit call arguments; a3 is reported as unspecified, not labeled as a record-size argument.
+
+No AP callback or task is started. Stack fill writes only the declared 0x4b0 bytes through a synthetic boundary. The adjacent canary checks this harness write range only; they do not constrain ROM fill behavior. Task-create returns immediately through a synthetic stub. This verifies extracted op behavior, not ROM, scheduler, or device behavior.
+
 
 Consequence (VERIFIED in kernel code, dispatcher link INFERENCE): `config.ap`
 `FUN_40dd5034` creates id 3; `mmm_mp.al` `FUN_68052d00` and `mmm_pp.al`

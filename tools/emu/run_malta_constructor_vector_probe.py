@@ -46,6 +46,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("kernel_driver", type=Path)
     parser.add_argument("kernel_init", type=Path)
+    parser.add_argument("--xsys", type=Path,
+                        help="execute ker_xsys after the constructed slot-9 dispatch")
     parser.add_argument("--qemu", help="QEMU executable (default: qemu-system-mipsel)")
     parser.add_argument("--cpu", default="24Kf", help="QEMU CPU model (default: 24Kf)")
     parser.add_argument("--qemu-log", type=Path, help="write QEMU instruction trace to this path")
@@ -59,6 +61,9 @@ def main() -> None:
     init = args.kernel_init.resolve()
     if not kernel.is_file() or not init.is_file():
         raise SystemExit("kernel.drv and ker_init.bin must both exist")
+    xsys = args.xsys.resolve() if args.xsys else None
+    if xsys is not None and not xsys.is_file():
+        raise SystemExit(f"missing ker_xsys.bin: {xsys}")
     qemu_log = reserve_qemu_log(args.qemu_log) if args.qemu_log else None
 
     assembler = tool("mipsel-linux-gnu-as", args.assembler)
@@ -72,14 +77,19 @@ def main() -> None:
         elf = temp / "probe.elf"
         harness = temp / "harness.bin"
         bios = temp / "m30-constructor-vector-bios.bin"
+        bios_command = [
+            "python3", str(EMU / "build_malta_constructor_probe_bios.py"),
+            str(kernel), str(init), str(harness), str(bios),
+        ]
+        if xsys is not None:
+            bios_command.extend(["--xsys", str(xsys)])
         commands = [
             [assembler, "-EL", "-march=24kc", "-mips32r2", "-o", str(obj),
              str(EMU / "malta_constructor_vector_probe.S")],
             [linker, "-EL", "-T", str(EMU / "malta_constructor_vector_probe.ld"),
              str(obj), "-o", str(elf)],
             [objcopy, "-O", "binary", str(elf), str(harness)],
-            ["python3", str(EMU / "build_malta_constructor_probe_bios.py"),
-             str(kernel), str(init), str(harness), str(bios)],
+            bios_command,
         ]
         for command in commands:
             try:
@@ -139,7 +149,8 @@ def main() -> None:
                 "QEMU did not halt after the constructor/vector PASS marker.\n"
                 f"timed_out={timed_out}\nstdout:\n{stdout}\nstderr:\n{stderr}"
             )
-        print("MALTA M30 CONSTRUCTOR+VECTOR PASS slots=0..13+sentinels EPC-RA-ExcCode=9")
+        label = "CONSTRUCTOR+VECTOR+XSYS" if xsys is not None else "CONSTRUCTOR+VECTOR"
+        print(f"MALTA M30 {label} PASS cpu={args.cpu} slots=0..13+sentinels EPC-RA-ExcCode=9")
         if stderr.strip():
             print(stderr.strip())
 

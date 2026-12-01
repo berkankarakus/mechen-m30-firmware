@@ -25,6 +25,9 @@ prologue’u Malta 24Kf/34Kf’de sentetik CP0 EPC ve TLB eşlemesiyle yürütü
 Ardından gerçek QEMU `break 0` → `kernel.drv` vector → slot 9 (`0xbfc06f18`)
 → sentetik doğrudan-jump bridge → gerçek xsys entry birleşimi çalıştı; beş frame
 sözcüğü doğrulandı. Gerçek ROM handoff'u ve `FUN_bfc344f4` çağrı bağı hâlâ açık.
+Kurucunun slot 9'u gerçekten yazdığı daha kapsamlı QEMU koşusu da 24Kf/34Kf'de
+geçti: gerçek kurucu → gerçek vector → sentetik ROM köprüsü → gerçek xsys entry.
+Bu koşu da eksik ROM çağrı bağını veya cihaz açılış sırasını kanıtlamıyor.
 
 ## Dinamik inceleme havuzu
 
@@ -79,6 +82,25 @@ denemesi anlamına gelmez.
 4. **QEMU kapsamını gerçekçi şekilde genişlet:** sabit exception handler veya
    ROM kanıtı gelirse CP0/stack handoff ve overlay-entry probe'u ekle; bu kanıt
    yokken tam ATJ2127 boot/machine modeline yatırım yapma.
+   REA/Ghidra hash-pinned ker_init.bin ELF analizi 26 prosedür buldu; kodda
+   MIPS16 ve MIPS32 talimatları var (keşif kapsamı garanti değil; en az 20'si
+   mevcut notlarda yoktu). Yeni yüksek
+   getirili aday: kernel.drv adını 8.3 anahtarına çeviren 0xbfc33170,
+   0x20-byte kayıt taraması ve 0x58-byte başlık kontrolü. Önce
+   0x9fc1a8c8 callback'inin 0xbfc045a9 sabit-ROM hedefine gittiği bulundu;
+   callback gövdesini ve başlık helper'larını yerel corpus'ta ara,
+   0xbfc04140 imzasını ve 0x4c/0x58 başlık uzunluğu farkını RAM-backed
+   p-code'da sınayıp payload kopyalama adımını bul. Ardından 0xbfc3282c
+   register dizisi ve 0xbfc329a0'ın argüman +4 seçimini incele. Aynı entry,
+   manager.ap adını (6,0) ile MIPS16-tagged 0x2f009409 hedefine veriyor; bu
+   kernel.drv bank-0 YQHX AP-loader'ıyla eşleşti. Dosya açma/bölüm kopyalama
+   davranışı M30 decompile'ında doğrulandı; ker_init'in gerçek cihaz açılışında
+   çağrılması ve slot 6'nın üst düzey rolü açık. 0xbfc334b0'ın tablo kaynaklı
+   selector/state hazırlığı çözüldü, fakat sabit-ROM tablosu ve 0xbfc06180
+   gövdesi olmadığı için bu adımın işlevi bilinmiyor.
+   ROM dönüşlerini sentetik tut ve MMIO adreslerine donanım anlamı atama. İlk
+   gözlem:
+   docs/evidence/rea-ker-init-2026-11-27/README.md.
 5. **Ses tarafını sınırda tut:** `usound` producer/consumer ve DAC byte
    transferi geçişlerini birlikte trace et; decoder/DSP/ASRC/DAC'ın audible
    etkisi kanıtlanmadan USB-DAC, gapless veya fade-out sonucu çıkarma.

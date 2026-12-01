@@ -63,13 +63,16 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         return emu.readRegister(name).longValue() & 0xffffffffL;
     }
 
-    private void runProfile(Memory memory, String label, long inputSp, long tableLimit,
+    private void runProfile(Memory memory, String label, long inputSp, long tableLimit, int tableIndex,
             boolean expectAlternate) throws Exception {
-        putByte(memory, STACK_INDEX, 0);
+        putByte(memory, STACK_INDEX, tableIndex);
         putByte(memory, STACK_COUNT, 0);
         putByte(memory, ROM_STACK_COUNT, 0);
         putWord(memory, STACK_TOP, STACK_LIMIT);
-        putWord(memory, TABLE, tableLimit);
+        long signedIndex = (byte)tableIndex;
+        putWord(memory, TABLE + signedIndex * 4L, tableLimit);
+        if ((tableIndex & 0x80) != 0)
+            putWord(memory, TABLE + (tableIndex & 0xff) * 4L, tableLimit - 1);
         putWord(memory, STACK_MEMORY + 0xffc, 0xccccccccL);
 
         EmulatorHelper emu = new EmulatorHelper(currentProgram);
@@ -108,7 +111,7 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
                     label + " did not switch to the alternate stack frame");
                 require(savedSp == inputSp,
                     label + " did not preserve the old SP on the alternate stack");
-                require(stackIndex == 0 && stackCount == 1 && romStackCount == 1,
+                require(stackIndex == tableIndex && stackCount == 1 && romStackCount == 1,
                     label + " changed stack index or failed to increment both counters");
                 require(nextStackTop == STACK_LIMIT - 184,
                     label + " did not reserve the observed 184-byte stack frame");
@@ -116,17 +119,18 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
             else {
                 require(finalSp == inputSp,
                     label + " changed SP on the direct fixed-ROM path");
-                require(stackIndex == 0 && stackCount == 0 && romStackCount == 0,
+                require(stackIndex == tableIndex && stackCount == 0 && romStackCount == 0,
                     label + " changed stack state on the direct path");
                 require(nextStackTop == STACK_LIMIT && savedSp == 0xccccccccL,
                     label + " changed alternate-stack memory on the direct path");
             }
 
             println(String.format(
-                "KER XSYS ALTERNATE STACK PROFILE PASS label=%s sp-mask=0x%05x limit=0x%05x path=%s final-sp=0x%08x saved-sp=0x%08x stack-index=%d stack-count=%d rom-count=%d next-top=0x%08x steps=%d rom-handler-executed=0",
+                "KER XSYS ALTERNATE STACK PROFILE PASS label=%s sp-mask=0x%05x limit=0x%05x path=%s final-sp=0x%08x saved-sp=0x%08x stack-index=%d stack-count=%d rom-count=%d next-top=0x%08x steps=%d table-index=%d table-address=0x%08x rom-handler-executed=0",
                 label, inputSp & STACK_MASK, tableLimit,
                 expectAlternate ? "alternate" : "direct", finalSp, savedSp,
-                stackIndex, stackCount, romStackCount, nextStackTop, steps));
+                stackIndex, stackCount, romStackCount, nextStackTop, steps, tableIndex,
+                TABLE + ((byte)tableIndex) * 4L));
         }
         finally {
             emu.dispose();
@@ -135,8 +139,8 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 1,
-            "usage: RunKerXsysAlternateStackProbe.java KER_XSYS.BIN");
+        require(getScriptArgs().length == 1 || getScriptArgs().length == 3,
+            "usage: RunKerXsysAlternateStackProbe.java KER_XSYS.BIN [SELECTOR_INDEX GUARD_WORD]");
         byte[] input = java.nio.file.Files.readAllBytes(
             java.nio.file.Paths.get(getScriptArgs()[0]));
         require(input.length == 0x800, "unexpected ker_xsys.bin size");
@@ -145,7 +149,7 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         MemoryBlock xsys = memory.getBlock(addr(ENTRY));
         require(xsys != null, "ker_xsys segment is not mapped");
         mapRam(memory, "kerxsys_stack_selector_state", 0x9fc1a000L, 0x1000);
-        mapRam(memory, "kerxsys_stack_selector_table", 0xbfc19900L, 0x100);
+        mapRam(memory, "kerxsys_stack_selector_table", 0xbfc19700L, 0x700);
         mapRam(memory, "kerxsys_alternate_stack", STACK_MEMORY, 0x1000);
 
         currentProgram.getProgramContext().setValue(
@@ -155,9 +159,20 @@ public class RunKerXsysAlternateStackProbe extends GhidraScript {
         require(createFunction(addr(ENTRY), null) != null,
             "could not create stack-selector function");
 
-        runProfile(memory, "below", 0x9fc11fffL, 0x12000L, true);
-        runProfile(memory, "equal", 0x9fc12000L, 0x12000L, true);
-        runProfile(memory, "above", 0x9fc12001L, 0x12000L, false);
-        println("KER XSYS ALTERNATE STACK P-CODE PASS table-index=0 mask=0x3ffff frame-size=184 rom-handler-executed=0");
+        runProfile(memory, "below", 0x9fc11fffL, 0x12000L, 0, true);
+        runProfile(memory, "equal", 0x9fc12000L, 0x12000L, 0, true);
+        runProfile(memory, "above", 0x9fc12001L, 0x12000L, 0, false);
+        runProfile(memory, "signed-index-0x80", 0x9fc1ba00L, 0x1ba00L, 0x80, true);
+        runProfile(memory, "signed-index-0xff", 0x9fc1ba00L, 0x1ba00L, 0xff, true);
+        int selectorIndex = getScriptArgs().length == 3
+            ? (int)Long.decode(getScriptArgs()[1]).longValue() & 0xff : 3;
+        long opGuard = getScriptArgs().length == 3
+            ? Long.decode(getScriptArgs()[2]).longValue() & STACK_MASK
+            : (0x9fc1bdf0L - 0x4b0L + 0xc0L) & STACK_MASK;
+        runProfile(memory, "selector-index-" + selectorIndex + "-below", 0x9fc00000L + opGuard - 1, opGuard, selectorIndex, true);
+        runProfile(memory, "selector-index-" + selectorIndex + "-equal", 0x9fc00000L + opGuard, opGuard, selectorIndex, true);
+        runProfile(memory, "selector-index-" + selectorIndex + "-above", 0x9fc00000L + opGuard + 1, opGuard, selectorIndex, false);
+        println(String.format("KER XSYS TASK-GUARD CROSS-CHECK PASS selector-index=%d table=0x%08x guard=0x%05x frame-size=184 rom-handler-executed=0", selectorIndex, TABLE, opGuard));
+        println("KER XSYS ALTERNATE STACK P-CODE PASS default-table-index=0 plus-selector-index=" + selectorIndex + " mask=0x3ffff frame-size=184 rom-handler-executed=0");
     }
 }

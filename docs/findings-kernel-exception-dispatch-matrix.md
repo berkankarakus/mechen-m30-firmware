@@ -147,6 +147,32 @@ checkpoint are synthetic, and the firmware's actual handler-to-entry
 relationship, constructor invocation, complete device boot, and ATJ2127
 hardware behavior remain unknown.
 
+## Malta QEMU constructor-to-entry composition
+
+The constructor/vector probe also accepts `--xsys`. In one Malta run it
+executes hash-pinned `ker_init.bin` constructor `0xbfc32bc8` and its real
+MIPS16 table setter, then checks slots 0–13 and unchanged sentinels at 14
+and 31. A real `break 0` executes the extracted `kernel.drv` vector, which
+selects the slot-9 value produced by that constructor. An explicit synthetic
+bridge at the selected `0xbfc06f18` transfers to the unmodified, hash-pinned
+`ker_xsys.bin` entry `0xbfc34074`. The vector's three frame writes, the
+entry's two frame writes, and both adjacent guards pass on QEMU 24Kf and
+34Kf. Run it with:
+
+```sh
+python3 tools/emu/run_malta_constructor_vector_probe.py \
+  /path/to/hash-matching/kernel.drv \
+  /path/to/hash-matching/ker_init.bin \
+  --xsys /path/to/hash-matching/ker_xsys.bin
+```
+
+The harness calls the constructor itself. Two audited table-pointer bases
+are redirected into RAM; the constructor's `0xbfc32c5c` continuation is
+replaced with a jump to the checker. The fixed-ROM slot-9 bridge and
+`0xbfc06d6c` checkpoint are synthetic. This confirms the extracted
+constructor, vector, and entry are compatible in one run; it does not recover
+the missing ROM handler-to-entry edge or device boot order.
+
 ## Extracted five-word exception-frame consumer
 
 The hash-pinned `ker_xsys.bin` also contains MIPS16 function
@@ -230,3 +256,110 @@ neither tagged nor untagged entry pointer for these functions. This is bounded
 negative evidence: a computed address, resident dispatch, or missing fixed-ROM
 call can still reach either function. It means the local extracted code does
 not currently provide the missing caller edge.
+
+
+## Task guard / exception-selector cross-check
+
+The op-0x4a p-code probe derives the guard word for its synthetic descriptor as
+(stack_top - size + 0xc0) & 0x3ffff. I extended the extracted ker_xsys
+alternate-stack selector probe to seed that same value at 0xbfc19974 + 3*4 and
+set the selector byte at 0x9fc1a495 to 3. With masked SP one below 0x1ba00 and
+equal to it, the selector takes the alternate-stack path; one above takes the
+direct path. The default index-0 profiles still pass.
+
+This cross-checks two extracted address/data conventions using a synthetic
+shared table and synthetic selector byte. It supports the inference that the
+op's per-ID guard word is consumable by the exception selector when the byte
+index matches. It does not prove any natural path writes selector index 3 to 0x9fc1a495, that
+a task ID is the same value as this selector index, that the runtime mapping
+is identical, or how many guard entries are allocated.
+The selector's real callers and ROM behavior remain unknown. Reproduce with
+bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh
+<hash-matching-ker_xsys.bin>.
+
+
+### Chained task-writer to exception-selector probe
+
+Reproduce the two-stage Ghidra run with:
+
+```sh
+bash tools/ghidra/run_task_guard_bridge_probe.sh
+```
+
+The wrapper hash-checks the extracted `kernel.drv` and `ker_xsys.bin`. It
+executes the real extracted op-`0x4a` body in MIPS16 p-code with synthetic
+lookup slot 2 and writer task ID 31, reads the resulting guard word from the p-code
+memory image, then passes that observed word to a second Ghidra run of the
+real extracted MIPS32 selector with synthetic selector index 31. The two numeric inputs are deliberately equal in this harness; no natural task-ID to selector-index link has been established. For the fixed descriptor, the writer emits
+`0x1ba00`; the selector receives index 31 and that value and takes alternate
+stack at masked SP `0x1b9ff` and `0x1ba00`, and the direct path at
+`0x1ba01`. The wrapper and both individual runs pass.
+
+A separate REA/Ghidra analysis of ker_init.bin identifies FUN_bfc334b0 as a selector writer: it computes a selector from state and fixed-ROM table bytes, then stores it at 0x9fc1a494 and 0x9fc1a495. FUN_bfc33500 initializes these fields. The fixed-ROM table contents are unavailable, so the natural selector value and any relationship to task IDs remain unknown.
+
+This is a value bridge between two independent emulator runs, not one shared
+RAM image. The selector-index byte and stack pointers are synthetic; the op's
+ROM lookup, fill and task-create services remain synthetic. The result
+corroborates the address/data convention across extracted code, but does not
+prove real table allocation, scheduler linkage, natural exception state, ROM
+behavior or ATJ2127 hardware behavior.
+
+
+## Signed selector-index byte
+
+Binutils disassembly of the hash-pinned ker_xsys.bin confirms that the selector
+loads 0x9fc1a495 with signed MIPS lb, shifts the sign-extended value left by
+two, and adds it to 0xbfc19974 before the word load. The p-code probe now
+distinguishes signed from unsigned indexing: for indices 0x80 and 0xff it
+places different threshold sentinels at the signed and unsigned candidate
+addresses, then executes the real selector at an SP equal to the signed-entry
+threshold. Both runs take the alternate-stack path using the signed address:
+index 0x80 reads 0xbfc19774 (base - 0x200); index 0xff reads 0xbfc19970
+(base - 4). The unsigned decoys are one byte threshold lower and would select
+the direct path. The hash-pinned wrapper asserts both branch outcomes and
+effective addresses.
+
+This proves the extracted selector's signed-byte address calculation for these
+synthetic inputs. It does not establish that the natural selector ever takes a
+high-bit value. The extracted ker_init function at 0xbfc334b0 computes this
+byte from two unavailable fixed-ROM table lookups and stores it at
+0x9fc1a495; those table bytes and the runtime value range remain unknown. If a
+high-bit value occurs, the selector reads before 0xbfc19974; index 0xff lands
+inside the preceding 8-slot task-record region at 0xbfc19970. Whether that
+alias is intentional or reachable is unresolved. Reproduce with
+bash tools/ghidra/run_ker_xsys_alternate_stack_probe.sh.
+
+
+## `ker_init` selector-builder p-code differential
+
+The hash-pinned `ker_init.bin` function at `0xbfc334b0` is MIPS16e. The new
+Ghidra p-code probe executes its real instructions, including the local
+`FUN_bfc33024`, and stops at the absent fixed-ROM service `0xbfc06180`:
+
+```sh
+bash tools/ghidra/run_kernel_init_selector_probe.sh
+```
+
+The six profiles verify that a nonzero state byte at `0x9fc1a491` takes the
+early return without changing the selector/descriptor sentinels. With that
+guard clear, changing the synthetic first ROM lookup from 2 to 3 changes the
+selector from `2*8+3=19` to `3*8+3=27`; keeping the first lookup at 2 while
+changing the second lookup from 3 to 4 changes the selector from 19 to 20.
+Boundary profiles produce `31*8+7=255`, then `32*8+0=256`, which is stored as
+selector byte `0`; the descriptor lookup follows that truncated byte and reads
+the synthetic table entry at index 0. At the fixed-ROM edge the real caller has
+switched from MIPS16e to MIPS32 with RA `0xbfc334f3`; the guard path returns in
+MIPS16e to the synthetic caller RA `0x00700101`.
+Each selected synthetic descriptor word is copied to both `0x9fc1a49c` and
+`0x9fc1a4ac`, while the selector is copied to `0x9fc1a494` and `0x9fc1a495`.
+The runner hash-checks the input and verifies it remains unchanged.
+
+This is a differential execution of the real selector-building caller under
+explicit synthetic state and fixed-ROM bytes. It confirms the table-to-selector
+data flow, byte truncation, mode transition, and early-return guard in the
+extracted instructions. It does not
+recover the missing ROM table, identify the state fields' natural producer,
+establish a natural selector value, execute `0xbfc06180`, or prove device boot
+behavior. In particular, synthetic byte choices must not be read as the real
+selector range. The examined file SHA-256 is
+`f4c62848fb06ccbe6fba4323c4e29e46791c1abb25af648f0518eb0747492ec8`.

@@ -88,6 +88,12 @@ model cases for the file-format hypothesis, not an M30-specific execution
 claim. They must not be used to justify a firmware patch or a complete boot
 model until their indirect callers or fixed-ROM implementation are recovered.
 
+This finding is limited to those `kernel.drv` resident-table functions. A
+separate REA review found a boot-time `ker_init.bin` path that looks up
+`kernel.drv` and checks its header; it has not yet established segment
+copying or execution. See
+[`ker_init` lookup/header evidence](evidence/rea-ker-init-2026-11-27/README.md#newly-found-kerneldrv-lookup-and-header-gate).
+
 Both function boundaries are reproducible with:
 
 ```sh
