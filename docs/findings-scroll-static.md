@@ -360,3 +360,16 @@ agree on the driver format and bank geometry, so these are high-confidence
 M30 candidates. They are still not a direct hardware observation; the
 indirect bank-window lookup must be resolved before using an exact callable
 address in a patch.
+
+### Neighbor-row test (device observation, 2026-12-01)
+
+Folders `Z9_1234567890ABCDEFGHIJ` (23 characters) and `Z9_NEXTROW` (immediate
+next row) were added to `Music`. The user reported no truncation and no
+corruption of the neighbor row. A 23-character name with a leading BOM puts the
+terminator at byte 48, the case where the p-code probe overwrites the first
+units of the next slot. DEVICE OBSERVATION: the real device shows no such
+damage. The slot overrun is therefore not a defect on the device in this case;
+the synthetic-buffer p-code result does not carry over, and the cause (repaint
+of the next row, a differently laid out real buffer, or the real provider
+returning no BOM) is UNKNOWN. This candidate for the row artifact is closed as
+an observed defect.
