@@ -111,6 +111,13 @@ so a failed real file operation appears to leave this routine in a permanent
 loop. Factory initialization leaves `+8=0`; who could enable it on a persisted
 device remains unknown.
 
+The probe also checks the resulting state for this synthetic count-2 case:
+both source branches set the consumer's speaker-group enable/count word at
+`cfg+0x134` to `0x00020001`, while the 16 EQ-band bytes at `cfg+0x94..+0x113`
+remain byte-identical to the supplied bands when all correction fields are
+zero. This does not identify the meaning or audible use of the two loaded
+speaker tables; their contents and downstream consumer remain unknown.
+
 The decompile also shows a final rate guard: when the stored rate is above
 48 kHz, it clears consumer-state fields at byte offsets `+0x40`, `+0x3a`, and
 `+0x28`. This is code-level evidence of state clearing, not proof that every

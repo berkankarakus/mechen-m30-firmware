@@ -59,6 +59,15 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
             | ((bytes[offset + 3] & 0xffL) << 24);
     }
 
+    private String hex(byte[] bytes) {
+        StringBuilder output = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            output.append(String.format("%02x", value & 0xff));
+        }
+
+        return output.toString();
+    }
+
     private byte[] littleEndian(long value) {
         return new byte[] {
             (byte)value,
@@ -212,7 +221,19 @@ public class RunAuddevSpeakerCompProbe extends GhidraScript {
                     require(fileReads == (fileBacked ? 2 : 0), "speaker file-read count mismatch");
                     require(ramReads == (fileBacked ? 0 : 2), "speaker RAM-read count mismatch");
                     require(copies == 16, "expected the subsequent 16 EQ band copies");
+                    byte[] expectedBands = Arrays.copyOfRange(input, 0x10, 0x90);
+                    byte[] outputBands = emulator.readMemory(address(STATE + 0x94), 0x80);
+                    require(Arrays.equals(outputBands, expectedBands),
+                        "speaker data changed the EQ band array with zero adjustments");
+                    require(readWord(emulator, STATE + 0x134) == 0x00020001L,
+                        "speaker group enabled/count fields differ from the input");
                     calls.forEach(call -> println("SPEAKER IO " + call));
+                    byte[] speakerInput = emulator.readMemory(address(SPEAKER_BUFFER), 0x20);
+                    println(String.format("SPEAKER OUTPUT source=%s buffers=%s "
+                            + "bands_match_input=yes group_state=0x%08x",
+                        fileBacked ? "spk_comp.dat" : "RAM-table",
+                        hex(speakerInput),
+                        readWord(emulator, STATE + 0x134)));
                     println(String.format("SPEAKER CASE source=%s reads=%d eq-copies=%d",
                         fileBacked ? "spk_comp.dat" : "RAM-table",
                         fileBacked ? fileReads : ramReads,
