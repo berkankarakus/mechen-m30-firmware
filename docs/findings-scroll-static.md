@@ -52,13 +52,15 @@ the caller/resource path or from another image component.
   short" explanation for those lengths and leaves the provider-clip, separate
   buffer, or repaint explanations. The row-slot overrun is not an observed
   defect on the device; the p-code result stays a synthetic-buffer fact only.
-  Third observation (user report, same session): both folders scrolled all the
-  way to the end of the name and wrapped back to the start. The 40-character
-  name therefore reaches the marquee in full; it is not clipped to the
-  provider's 25 units on that path. That weakens the "provider clips" reason,
-  so the remaining explanations are a separate marquee buffer or a repaint of
-  the neighbor row. Which units the row paints versus the marquee reads is
-  still UNKNOWN.
+  Third observation (user report, same session): both folders scrolled to the
+  end of the shown text and wrapped back to the start. This does not separate
+  full display from provider clipping at 25 units: the names were uniform
+  (`AAAA...`, `BBBB...`), so a clipped 25-unit name would scroll and wrap the
+  same way. Correction of an earlier reading in this file: it is not shown that
+  the 40-character name reaches the marquee in full. A discriminating folder,
+  `T40_1234567890ABCDEFGHIJKLMNOPQRSTU_END` (39 characters, ending in `_END`),
+  was added to `Music`; if the scroll reaches `_END`, nothing clips at 25 units,
+  and if it stops near `...MNOP`, the provider clips. Result not yet reported.
 
 The host contract for this preparation step is `prepare_marquee_utf16()` in
 `tools/sim/listbox.py`. Its tests preserve the byte-level boundary, leading
