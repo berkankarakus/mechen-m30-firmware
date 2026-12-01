@@ -113,11 +113,12 @@ the end notification, while community invokes the index/UI callback with
 argument 0. Below the
 threshold (progress 9 against threshold 10),
 community mode 4 makes no advance callback; at equality (10) and above (11) it
-takes the advance path. These probes confirm the mode-4 end-of-list
+takes the advance path. These caller/tick probes confirm the mode-4 end-of-list
 control-flow change and literal-mediated caller edge in actual AP
-instructions. They do not
-execute the advance/index-update callback body, establish what mode 4 means at
-the decoder, or prove that the ASRC/DAC drains the fade-out samples.
+instructions. They do not execute the advance/index-update callback body,
+establish what mode 4 means at the decoder, or prove that the ASRC/DAC drains
+the fade-out samples; the callback body is covered separately by the
+synthetic follow-up below.
 
 ## Callback-to-engine message boundary
 
@@ -194,10 +195,26 @@ value-service stub. These stubs return synthetic results: the probe proves
 the UI-side payload construction and message request, not delivery to the
 engine or the meaning of the visible option.
 
-This dynamic path is separate from the mode-4 track-index callback
-`FUN_405151a0`, which does not produce `0x304`. The setting UI has an
-independent static producer at `FUN_40155148`; its visible option label is
-also unresolved.
+The setting UI has an independent static producer at `FUN_40155148`; its
+visible option label is also unresolved. The mode-4 track-index callback is
+covered by the separate probe below.
+
+### Dynamic mode-4 callback message
+
+`bash tools/ghidra/run_asrc_advance_callback_probe.sh` executes the actual
+community `music.ap` MIPS16 callback `FUN_405151a0` from the mode-4 branch.
+The synthetic state uses item index 2 of 3 and enters the callback with
+argument 0. The callback writes `0x4000` to `0x9fc15418`, sets bits `0xcec` in
+`0x9fc15580`, and reaches the resident send boundary with arguments
+`(0x9fc17e20, 0, 0x304, 1)`. The first payload byte is `0x44`.
+
+The callback's four indirect targets outside the mapped `music.ap` banks are
+stubbed with results `0, 1, 0, 0`; the `libc` memset calls are modeled in
+memory, and the resident sender returns synthetic zero. The probe verifies
+that the real callback code emits this request under those inputs. It does
+not establish the helpers' real results, queue delivery, engine handling for
+this particular request, decoder behavior, or audible output. AP literals
+remain unchanged.
 
 `bash tools/ghidra/run_music_play_mode_message_probe.sh` separately executes
 `FUN_40614f30` against 20 input-byte/flag combinations in the same hash-pinned

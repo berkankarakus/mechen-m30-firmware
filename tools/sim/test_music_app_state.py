@@ -66,12 +66,14 @@ class MusicAppStateTests(unittest.TestCase):
         unrelated_flag = play_mode_message_request(0x10, 0x20)
         forced = play_mode_message_request(0x10, 0x4000)
         existing_bit = play_mode_message_request(0x40, 0x4000)
+        mode4_callback = play_mode_message_request(0x04, 0x4000)
 
         self.assertEqual(base.message_id, MUSIC_PLAY_MODE_MESSAGE)
         self.assertEqual(base.payload_byte, 0x10)
         self.assertEqual(unrelated_flag.payload_byte, 0x10)
         self.assertEqual(forced.payload_byte, 0x50)
         self.assertEqual(existing_bit.payload_byte, 0x40)
+        self.assertEqual(mode4_callback.payload_byte, 0x44)
 
     def test_play_mode_message_rejects_values_outside_encoded_widths(self):
         with self.assertRaises(ValueError):

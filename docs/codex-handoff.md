@@ -17,6 +17,7 @@ tarihsel checkpoint'tir.
 | Kalıcı state `+0x18/+0x19` yazarları | BOUNDED VERIFIED / UNKNOWN | `run_persistent_dae_writers_probe.sh` 2.300 işlevi sıfır decompile hatasıyla taradı. `+0x19` yazarları music/mainmenu/MEngine'de bulundu; id `0xf0000` için config'te iki, MEngine ilk kurulumunda bir op-`0x13` çağrısı doğrulandı. `card/cards.drv` içindeki hizalı sabitler SD-kart geometri kodunda veri olarak kullanılıyor veya rolü belirsiz; `aud_dev.drv` eşleşmesi hizasız tablo baytları, `kernel.drv` A7 eşleşmesi xref'siz. Bunlar yeni bir DAE yazarı göstermiyor. Başlatıcı sonrası hedef blok `+0x18` yazarı bulunmadı; dolaylı/whole-block ve taranmayan kod yolları UNKNOWN. [`findings-persistent-dae-writers.md`](findings-persistent-dae-writers.md). |
 | Mainmenu EQ kaydının kaynak baytları | VERIFIED (MIPS16 p-code, sentetik servis sınırı) | `tools/ghidra/run_mainmenu_eq_save_probe.sh` gerçek `FUN_40014fac` gövdesini selector `0..7` ile çalıştırdı. Önce menü sırası (`id=0x10000,len=0x22`), sonra settings (`id=0,len=0x38,op=0x13`) çağrısı geliyor; `+0x19` selector ve `+0x2c..+0x32` Custom baytları aynen kaynak blokta. Save-enable baytı ve kalıcı servis sentetik; gerçek flash commit'i ve UI'dan çıkış yaşam döngüsü UNKNOWN. Ayrıntı [`findings-eq-selector-writer.md`](findings-eq-selector-writer.md). |
 | MUSIC.LIB seedsiz stock MIPS16 koşusu | VERIFIED (QEMU; sentetik metin servisi) | 2026-11-19 koşusu repoda kayıtlı: ALLSONG 3963/4000; diğer indeks sayımlarıyla birlikte ayrıntılar [`findings-music-lib-node-format.md`](findings-music-lib-node-format.md) içinde. Bu, gerçek ROM dönüştürücüyü tanımlamaz. |
+| Community `music.ap` mode-4 advance callback'i | VERIFIED (MIPS16 p-code; dört harici helper ve resident sender sentetik) | `run_asrc_advance_callback_probe.sh` gerçek `FUN_405151a0`'ı patch'siz çalıştırdı: state `0x9fc15418` bit `0x4000`, flag word `0x9fc15580` mask `0xcec`, gönderim isteği `{0x304, payload 0x44}`. Harici helper dönüşleri `0,1,0,0`; queue teslimi, decoder/ASRC ve duyulur sonuç UNKNOWN. |
 | EQ slider azaltma sınırı | VERIFIED (sentetik UI servisli MIPS16 p-code) | `tools/ghidra/run_mainmenu_eq_slider_probe.sh` PASS: SLTI için MIPS16e işaret genişletmesi override edilerek `−3` tabanı ölçüldü; test girdileri `−3…+3`. Fiziksel tuş ABI'si sentetik. |
 | aud_dev tablo indeksi 18, örnekleme hızı sınırı | VERIFIED (sentetik kopya servisli p-code) | `tools/ghidra/run_auddev_idx18_rate_probe.sh` altı koşuda PASS: 48.000 Hz'de iç EQ bayrağı `cfg+0x3a=1`, 48.001/96.000 Hz'de `0`; her hızda 16 bant yine kopyalanır. DSP ses etkisi UNKNOWN. |
 | aud_dev `cfg+0x40` DRC bayrağı | VERIFIED (sentetik kopya servisli p-code) | `tools/ghidra/run_auddev_idx18_drc_probe.sh` altı koşuda PASS: `dae_cfg+0xc=1` iken 48.000 Hz'de `cfg+0x40=1` kalır; 48.001/96.000 Hz'de hız dalı sıfırlar. `+0xc=0` bütün hızlarda alanı 0'a kopyalar. 16 EQ bandı her koşuda kopyalanır. |
@@ -348,9 +349,10 @@ komutunu tercih et.
   opaque kalır. Ayrıntı [`findings-now-playing-layout.md`](findings-now-playing-layout.md)
   içindedir.
 - Sıradaki yüksek getirili iş resource/font pointer'larını gerçek LCD sink'e
-  bağlamak. EOF mode-4 için dinamik callback patch'i, bank sonundaki
-  kod/veri örtüşmesi nedeniyle güvenli bir probe sınırı oluşturmadı; bu alan
-  mevcut statik delta ile fail-closed tutuluyor.
+  bağlamak. EOF mode-4 callback'i `run_asrc_advance_callback_probe.sh` ile
+  AP literal'lerini değiştirmeden çalıştırıldı; dört çözülmemiş harici helper
+  ve resident send sınırı sentetik. Bu, mesaj isteğini doğrular ama ASRC/DAC
+  kuyruğu veya duyulur tail'i kanıtlamaz.
 
 ## Kanıt → emulator karşılıkları
 
