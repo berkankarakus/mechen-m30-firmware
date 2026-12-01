@@ -1,13 +1,16 @@
+import hashlib
 import struct
 import unittest
 from pathlib import Path
 
 from bank_runtime import LazyBankRuntime
 from driver_banks import DriverBankImage
+from tools.sim.driver_bank_table import UnitBankImage
 
 
 REPO = Path(__file__).resolve().parents[2]
 DRIVER = REPO / "analysis" / "community" / "fw" / "drv_ui.drv"
+DRIVER_SHA256 = "011f4e6a50738026ac641370f493c5df2e59adc435871d8a213e717604d2576a"
 
 
 @unittest.skipUnless(DRIVER.is_file(), "archived community drv_ui.drv is unavailable")
@@ -35,6 +38,20 @@ class RealDriverUiTests(unittest.TestCase):
         self.assertEqual(candidate.entry_offset, 0x470)
         self.assertEqual(candidate.file_offset, 0x8AF1)
         self.assertEqual(candidate.entry_file_offset, 0x8AF0)
+
+    def test_unit_table_decoder_is_not_the_drv_ui_bank_mapping(self) -> None:
+        data = DRIVER.read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), DRIVER_SHA256)
+
+        ui_candidate = DriverBankImage.load(DRIVER).resolve_far_candidate(0x26089471)
+        unit_candidate = UnitBankImage(data).resolve(0x26089471)
+
+        self.assertIsNotNone(ui_candidate)
+        assert ui_candidate is not None
+        self.assertEqual(ui_candidate.file_offset, 0x8AF1)
+        self.assertEqual(ui_candidate.entry_file_offset, 0x8AF0)
+        self.assertEqual(unit_candidate.file_offset, 0x7670)
+        self.assertEqual(data[0x7670:0x7672].hex(), "e364")
 
     def test_real_missing_providers_are_not_created(self) -> None:
         image = DriverBankImage.load(DRIVER)

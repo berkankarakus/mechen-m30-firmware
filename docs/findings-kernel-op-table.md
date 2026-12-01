@@ -37,11 +37,18 @@ evidence. On the real `drv_ui.drv` (SHA-256
 `011f4e6a50738026ac641370f493c5df2e59adc435871d8a213e717604d2576a`),
 the observed far pointer `0x26089471` resolves to file `0x8af1` with the
 existing UI parser (aligned entry `0x8af0`, nonzero MIPS16 bytes). Applying the
-kernel/aud_dev unit-table rule directly would resolve bank B2 to file `0x7a71`
-(aligned `0x7a70`, all zero bytes). The known UI B3 pool at file `0x992c..0x996c`
-also falls in B3 under the existing parser, versus B6 under direct unit-table
-indexing. This is VERIFIED for these file bytes and pointer positions; the
-hardware bank loader is still UNKNOWN. No parser was replaced on this evidence.
+kernel/aud_dev unit-table parser directly resolves its B2 candidate to file
+`0x7671` (aligned `0x7670`, bytes `e3 64`). Those bytes resemble a MIPS16 SAVE
+instruction, but the unit parser's bank identity conflicts with the UI
+driver's separate layout: its header/table describes ten B banks with the
+public B2 runtime base at `0x260a5000`, and the hash-pinned Ghidra probe maps
+file `0x8af0` there as the B2 thunk. The earlier `0x7a71`/zero-byte comparison
+was stale and did not match the current unit parser. The known UI B3 pool at
+file `0x992c..0x996c` also falls in B3 under the existing parser, versus B6
+under direct unit-table indexing. Keep the parsers separate: the unit-table
+decoder is supported by `kernel.drv` and `aud_dev.drv`, while the big-endian
+pair decoder is supported by `drv_ui.drv`. These are file-layout findings; the
+hardware bank loader is still UNKNOWN.
 
 ## Slot 0x0f operation table (VERIFIED bytes, dispatcher link INFERENCE)
 
