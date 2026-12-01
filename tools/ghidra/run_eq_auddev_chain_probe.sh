@@ -94,8 +94,10 @@ structure[0xD0:0xD2] = (200).to_bytes(2, "little")
 structure[0xD2:0xD4] = (-3).to_bytes(2, "little", signed=True)
 structure[0xD4:0xD6] = (480).to_bytes(2, "little")
 structure[0xD6:0xD8] = (4).to_bytes(2, "little", signed=True)
-structure[0xC4:0xC6] = (0).to_bytes(2, "little")
-structure[0xC8:0xCA] = (0x7FFF).to_bytes(2, "little")
+structure[0xC4:0xC6] = (200).to_bytes(2, "little")
+structure[0xC6:0xC8] = (25).to_bytes(2, "little", signed=True)
+structure[0xC8:0xCA] = (480).to_bytes(2, "little")
+structure[0xCA:0xCC] = (-15).to_bytes(2, "little", signed=True)
 
 for index, expected_frequency in enumerate((80, 200, 480)):
     offset = 0x10 + index * 8
@@ -107,13 +109,13 @@ for index, expected_frequency in enumerate((80, 200, 480)):
             f"got frequency={frequency} mode={mode}"
         )
 
-(root / "exact-frequency-adjustments.bin").write_bytes(structure)
+(root / "combined-band-adjustments.bin").write_bytes(structure)
 PY
 
 bash "$ROOT/tools/ghidra/run_auddev_eq_copy_probe.sh" \
-  "$AUDDEV" "$OUT/structures/exact-frequency-adjustments.bin" decoded-adjustments \
-  >"$OUT/exact-frequency-adjustments.log"
-grep 'AUDDEV EQ COPY P-CODE PASS' "$OUT/exact-frequency-adjustments.log"
+  "$AUDDEV" "$OUT/structures/combined-band-adjustments.bin" decoded-adjustments \
+  >"$OUT/combined-band-adjustments.log"
+grep 'AUDDEV EQ COPY P-CODE PASS' "$OUT/combined-band-adjustments.log"
 
 python3 - "$OUT/structures" <<'PY'
 from hashlib import sha256
@@ -128,4 +130,4 @@ for name in ("off", "hip-hop", "custom-default", "custom-candidate"):
     print(f"EQ STRUCTURE preset={name} sha256={sha256(data).hexdigest()}")
 PY
 
-echo "EQ PRODUCER->AUDDEV CANDIDATE PASS presets=off-hip-hop-custom-default-custom-candidate variants=preserved-tail-neutral-two-range-mode-two-exact-frequency service=synthetic-memcpy dispatcher=unverified dsp-output=unverified"
+echo "EQ PRODUCER->AUDDEV CANDIDATE PASS presets=off-hip-hop-custom-default-custom-candidate variants=preserved-tail-neutral-two-range-mode-two-combined-band-adjustments service=synthetic-memcpy dispatcher=unverified dsp-output=unverified"
