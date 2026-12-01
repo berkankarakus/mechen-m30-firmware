@@ -176,8 +176,15 @@ Callers (VERIFIED decompile and p-code of the callee):
   menu whose callbacks (`FUN_402d4d4c`, `FUN_402d4d74`, `FUN_402d4d9c`, table
   at `0x40315544..`) set both bytes to 0, 1 and 2. `setting.sty` contains the
   English strings `The line level`, `Volume synchronization` and `-6db`
-  (`0x154c..0x159c`); that the three rows are those labels, and which label is
-  which mode, is INFERENCE only (string ids not resolved). MEngine's `_play`
+  (`0x154c..0x159c`). The row table (`0x40315530..`) gives the three rows string
+  ids `0x5a`, `0x5b`, `0x5c`, and `FUN_402d4cf0` shows the current mode with the
+  same ids (mode 0 gives `0x5a`, 1 gives `0x5b`, 2 gives `0x5c`). Those ids are
+  not plain resource indices of `setting.sty` (the EQ label ids `0x1c..0x23`
+  also do not match any constant index offset), so the id-to-text link is not
+  resolved. By behavior the best fit is mode 0 = `Volume synchronization` (gain
+  follows the volume), mode 1 = a fixed reduced level (`-6db`, `0x51` percent)
+  and mode 2 = `The line level` (fixed 100 percent); this is INFERENCE from the
+  MEngine code, not from the strings. MEngine's `_play`
   also calls `FUN_60b50f18(1, 3, callback)`, which sets the low nibble of the
   state's sound byte (`+5`) and runs the callback; its DAC relation is UNKNOWN.
 - `mengine.ap` `FUN_60150f14`: operation 6 with `0x80` or `0x88` depending on a
@@ -188,8 +195,13 @@ Callers (VERIFIED decompile and p-code of the callee):
   `mainmenu.ap`, `playlist.ap`, `setting.ap`, `upgrade.ap`) calls operation 5 when
   a flag byte is 1.
 
-This identifies the volume and gain write path. It does not give the fade curve
-(callers that ramp the argument were not found here), the codec identity or any
+This identifies the volume and gain write path. It does not give the fade curve:
+no caller of operations 1 to 3 ramps its argument (the callers are `config.ap`,
+`mengine.ap` and `usound.ap` above). MEngine instead hands fade times to the
+media library (`FUN_60051034` stores settings bytes `+0x1a`/`+0x1b`, config items
+`0xdf`/`0xe0` with values 0, 1, 2, 4, 6, 8, 10, multiplied by `0x32`, and sends
+mmm_mp commands 8 and 9); the fade evidence is in
+[`findings-mmm-bp-fade.md`](findings-mmm-bp-fade.md), the codec identity or any
 audible behavior, so no volume or fade patch is proposed. Host model:
 `tools/sim/dac_volume.py`.
 
