@@ -120,8 +120,10 @@ def mmm_pp_pp_dsp_name(shared_memory: bytes) -> str:
 class DaeSharedMemoryFlow:
     """Model shared DAE state with an explicit config.ap entry parameter.
 
-    The caller that selects the zero-low-byte initializer path is unknown, so
-    the entry parameter is required instead of assuming the initializer runs.
+    The manager-to-entry path forwards message byte +5 through kernel op 0's
+    third argument as this entry parameter. Which producer chooses that byte
+    remains unknown, so callers must supply it instead of assuming the
+    initializer runs.
     """
 
     def __init__(

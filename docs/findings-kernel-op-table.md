@@ -128,9 +128,14 @@ Bank B0 of `kernel.drv`, read with the repo's `MapSegments.java`/`DumpAt.java`:
 - Helpers `0xbfc05125/0xbfc05369` (lock/unlock), `0xbfc043ad/0xbfc04419/
   0xbfc04391` (seek/read/close), `0xbfc04635` (copy), `0xbfc045f5` (fill) are
   ROM; their names are inferred from call shapes.
-- How the manager message `{0x201, appId, param}` becomes `(name, slot, param)`
-  is not shown by this code (UNKNOWN). None of these operations touches shared
-  memory id 3.
+- The manager launch relay is recorded in
+  [`manager-201-launch-parameter-2026-12-01`](evidence/manager-201-launch-parameter-2026-12-01/README.md).
+  In a hash-pinned MIPS16 probe, manager message byte `+5` is forwarded as
+  kernel operation-0 argument `a2`; app ID 11 resolves to `config.ap`. The
+  operation-0 loader's MIPS16 body calls the loaded entry with that third
+  argument as `a0`. Which real producer chooses the config launch parameter,
+  and whether all launches take this manager path, remain UNKNOWN. None of
+  these operations touches shared memory id 3.
 
 ## Operations 0x43 and 0x44: copy registry
 
