@@ -567,6 +567,12 @@ class FirmwareEqSliderSession:
     def confirm(self) -> None:
         self.selector = 7
 
+    def select_preset(self, selector: int) -> None:
+        if not 0 <= selector < len(FIRMWARE_EQ_PRESETS):
+            raise ValueError("firmware EQ selector must be in the range 0..7")
+
+        self.selector = selector
+
     def cancel(self) -> None:
         self.custom_gains = self.saved_gains
         self.selector = 7

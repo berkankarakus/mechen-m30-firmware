@@ -290,6 +290,20 @@ class FirmwareEqAudioSession:
 
         return True
 
+    def select_preset(self, selector: int) -> bool:
+        if not 0 <= selector < len(FIRMWARE_EQ_PRESETS):
+            raise ValueError("firmware EQ selector must be in the range 0..7")
+
+        preset = FIRMWARE_EQ_PRESETS[selector]
+        copied = self.flow.eq_message(
+            preset.eq_type,
+            preset.selector,
+            self.slider.custom_gains,
+        )
+        self.slider.select_preset(selector)
+
+        return copied
+
     def confirm_custom(self) -> None:
         self.slider.confirm()
 

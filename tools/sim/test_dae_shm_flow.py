@@ -290,6 +290,28 @@ class FirmwareEqAudioSessionTests(unittest.TestCase):
         self.assertEqual(session.last_auddev_state.eq_flag_3a, 0)
         self.assertEqual(session.last_auddev_state.busy_28, 0)
 
+    def test_each_mainmenu_selector_is_saved_on_exit(self):
+        for selector in range(8):
+            with self.subTest(selector=selector):
+                session = self.make()
+
+                self.assertTrue(session.select_preset(selector))
+                self.assertEqual(session.flow.selector_byte, selector)
+                self.assertEqual(session.slider.selector, selector)
+
+                session.persist_on_mainmenu_exit()
+
+                self.assertEqual(session.slider.persisted_selector, selector)
+
+    def test_invalid_mainmenu_selector_is_rejected_without_mutation(self):
+        session = self.make()
+
+        with self.assertRaises(ValueError):
+            session.select_preset(8)
+
+        self.assertEqual(session.flow.selector_byte, 0)
+        self.assertIsNone(session.slider.selector)
+
     def test_play_exposes_bounded_auddev_state_at_48_khz(self):
         session = self.make()
         session.music_start(1, engine_playing=False)
