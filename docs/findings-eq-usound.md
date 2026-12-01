@@ -389,11 +389,12 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
 - `tools/emu/run_qemu_usound_rate_state_probe.sh` compares the real producer and
   threshold/DMA-setup functions after manually seeding the rate bytes and flags
   observed in the Ghidra `SET_CUR` probe. With the hash-locked `usound.drv`,
-  both 48 kHz and 32 kHz runs
-  passed: the three rate bytes differed as expected, while the 74-packet ring
-  payload/checksum, byte count, ready latch, DMA address, control, and size were
-  identical. Thus the tested producer/threshold path does not observably use
-  those seeded rate bytes. The harness does not invoke EP0 `SET_CUR`, the
+  32, 48, and 96 kHz runs passed: the three rate bytes differed as expected,
+  while the 74-packet ring payload/checksum, byte count, ready latch, DMA
+  address, control, and size were identical. The packet format remained the
+  same direct 16-bit synthetic input in all three runs. Thus the tested
+  producer/threshold path does not observably use those seeded rate bytes. The
+  harness does not invoke EP0 `SET_CUR`, the
   consumer/module-`0x10` service, or a physical DAC; it cannot establish
   end-to-end rate support or lack of rate use elsewhere. Reproduce with
   `bash tools/emu/run_qemu_usound_rate_state_probe.sh <hash-matching-usound.drv>`.

@@ -167,7 +167,8 @@ echo "MAP firmware_ram=0x9fc33c00+N->guest_ram=0x80070000+N producer_status_mmio
 echo "PACKET format=direct-16-bit length=192 pattern=0..191 repetitions=74"
 run_case 48000 rate_48000 | tee "$OUT/48000.out"
 run_case 32000 rate_32000 | tee "$OUT/32000.out"
-"$PY" - "$OUT/48000.out" "$OUT/32000.out" <<'PY'
+run_case 96000 rate_96000 | tee "$OUT/96000.out"
+"$PY" - "$OUT/48000.out" "$OUT/32000.out" "$OUT/96000.out" <<'PY'
 from pathlib import Path
 import re
 import sys
@@ -176,9 +177,10 @@ lines = [Path(path).read_text().strip() for path in sys.argv[1:]]
 expected = [
     ("rate_hz=0x0000BB80", "rate_bytes_le=0x80BB00"),
     ("rate_hz=0x00007D00", "rate_bytes_le=0x007D00"),
+    ("rate_hz=0x00017700", "rate_bytes_le=0x007701"),
 ]
 if len(lines) != len(expected):
-    raise SystemExit("expected two rate-state guest results")
+    raise SystemExit("expected three rate-state guest results")
 normalized = []
 for line, (expected_rate, expected_bytes) in zip(lines, expected):
     rate_match = re.search(r"(?:^|\s)rate_hz=(0x[0-9a-fA-F]+)(?:\s|$)", line)
@@ -194,5 +196,5 @@ for line, (expected_rate, expected_bytes) in zip(lines, expected):
     normalized.append(line)
 if normalized[0] != normalized[1]:
     raise SystemExit("producer/DMA observations differ between sample-rate states")
-print("RATE_STATE COMPARISON PASS downstream_observations_identical=1 EP0_handler=NOT_INVOKED")
+print("RATE_STATE COMPARISON PASS tested_rates=32000,48000,96000 downstream_observations_identical=1 EP0_handler=NOT_INVOKED")
 PY

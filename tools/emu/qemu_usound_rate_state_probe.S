@@ -18,8 +18,10 @@ _start:
 	li $t1, 0x00bb80
 	.elseif RATE_HZ == 32000
 	li $t1, 0x007d00
+	.elseif RATE_HZ == 96000
+	li $t1, 0x017700
 	.else
-	.error "RATE_HZ must be 48000 or 32000"
+	.error "RATE_HZ must be 32000, 48000, or 96000"
 	.endif
 	sb $t1, 0($t0)
 	srl $t2, $t1, 8
