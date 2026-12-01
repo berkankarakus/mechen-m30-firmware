@@ -304,6 +304,7 @@ class FirmwareEqAudioSession:
             "engine_active": self.flow.engine_active,
             "eq_type": self.flow.eq_type_byte,
             "selector": self.flow.selector_byte,
+            "persisted_selector": self.slider.persisted_selector,
             "custom_gains": list(self.slider.custom_gains),
             "persisted_gains": list(self.slider.persisted_gains),
             "last_submitted_gains": (

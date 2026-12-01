@@ -542,6 +542,7 @@ class FirmwareEqSliderSession:
         self.custom_gains = tuple(custom_gains)
         self.persisted_gains = tuple(custom_gains)
         self.selector: int | None = None
+        self.persisted_selector: int | None = None
         self.last_submitted_gains: tuple[int, ...] | None = None
         self.producer_updates = 0
 
@@ -572,6 +573,7 @@ class FirmwareEqSliderSession:
 
     def persist_on_mainmenu_exit(self) -> None:
         self.persisted_gains = self.custom_gains
+        self.persisted_selector = self.selector
 
     @staticmethod
     def _validate_custom_gains(custom_gains: Sequence[int]) -> None:

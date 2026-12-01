@@ -378,10 +378,12 @@ class FirmwareEqContractTests(unittest.TestCase):
         session.edit(0, FIRMWARE_EQ_SLIDER_INCREASE_EVENT)
         session.confirm()
         self.assertEqual(session.persisted_gains, (0, 0, 0, 0, 0, 0, 0))
+        self.assertIsNone(session.persisted_selector)
 
         session.persist_on_mainmenu_exit()
 
         self.assertEqual(session.persisted_gains, (1, 0, 0, 0, 0, 0, 0))
+        self.assertEqual(session.persisted_selector, 7)
 
     def test_custom_slider_boundary_does_not_submit_unchanged_values(self):
         session = FirmwareEqSliderSession((3, 0, 0, 0, 0, 0, 0))

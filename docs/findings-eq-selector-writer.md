@@ -68,6 +68,16 @@ the block. This establishes when the AP invokes the save service; the
 resident service's flash-commit timing and power-loss behavior remain
 unknown.
 
+**VERIFIED (MIPS16 p-code, synthetic save boundary):**
+`bash tools/ghidra/run_mainmenu_eq_save_probe.sh` executes the real
+`FUN_40014fac` for selectors `0..7`. At the captured id-0/op-`0x13` call, the
+0x38-byte source still contains the seeded selector at `+0x19` and Custom
+bytes at `+0x2c..+0x32`; the preceding call is the separate menu-order record
+`(0x9fc155d0, 0x10000, 0x22, 0x13)`. The probe halts at the settings write.
+Its save-enable byte and both persistence-service returns are synthetic, so
+this proves the AP's call arguments and source bytes, not a physical flash
+commit or selector-to-save UI lifecycle.
+
 The decrement branch at file offset `0x3fcc` is `ff f7 1e 52`: `EXTEND`
 followed by extended `SLTI` with signed immediate `-2`. MIPS16e specifies a
 signed comparison, so the clamp branch is taken only when the current gain is

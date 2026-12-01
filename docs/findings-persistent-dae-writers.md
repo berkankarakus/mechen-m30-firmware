@@ -38,11 +38,16 @@ are:
 | `mainmenu.ap` | `FUN_40154cec`, `FUN_40154f44` | Restore a saved selector or write `7` to `0x9fc155f4+0x19`. |
 | `mengine.ap` | `FUN_601d0d58` | Mirror the message selector from its `+0x41` state byte to the loaded settings copy `0x9fc15d9c+0x19`; its builder reads copy `+0x18` as a gate. |
 
-The output records each pool word used to resolve these bases. **INFERENCE:**
-music and mainmenu may later persist their changed selector through their
-separate id-0 save paths (`FUN_40054ce8` and `FUN_40014fac`). This scan did
-not execute the callback-to-save lifecycle. `setting.ap` has an id-0 save path
-but no identified direct target-block `+0x18/+0x19` post-initialization store.
+The output records each pool word used to resolve these bases. **VERIFIED
+(bounded p-code):** `run_mainmenu_eq_save_probe.sh` invokes mainmenu's
+`FUN_40014fac` with selectors `0..7` already present in its settings block.
+The captured id-0/op-`0x13` call receives that selector unchanged at `+0x19`
+and preserves the seven seeded bytes at `+0x2c..+0x32`; a menu-order write
+precedes it. This does not execute the selector UI-to-exit lifecycle or the
+resident flash implementation. The corresponding `music.ap` save path
+(`FUN_40054ce8`) remains a static call-site finding. `setting.ap` has an id-0
+save path but no identified direct target-block `+0x18/+0x19`
+post-initialization store.
 
 **UNKNOWN:** No target-block post-initialization `+0x18` store was identified
 within the mapped prologue functions of these five overlays. This eliminates
