@@ -366,20 +366,22 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   this probe itself establishes only their clear/preserve behavior.
 - `tools/emu/run_qemu_usound_ep0_stream_probe.sh` runs the real EP0 handler,
   producer `FUN_bfc30dc4`, threshold helper `FUN_bfc31390`, and DMA setup
-  `FUN_bfc312e0` in one guest. After alt 1 clears the shared state, 74 producer
-  calls each enqueue a seeded 192-byte packet. The full `0x3780` ring payload is
-  checked. Crossing the `0x3720` threshold sets ready byte `0x9fc33e13`, runs
-  the helper; before any later standalone DMA-setup subcase, the probe checks
-  that this threshold path left ring address `0x80080000`, control `0x4b03`,
-  and size `0x3720` in the RAM-backed register aliases. Alt 0 then ACKs while
-  preserving the queue and ready latch. The probe maps the helper's
+  `FUN_bfc312e0` in one guest, in both format modes. After alt 1 clears the
+  shared state, the direct case submits 74 seeded 192-byte packets; the
+  expanded case submits 74 seeded 144-byte packets and verifies the real
+  3-to-4 conversion against every output byte. Both produce a `0x3780`-byte
+  ring payload. The direct path crosses threshold `0x3720` and programs address
+  `0x80080000`, control `0x4b03`, size `0x3720`; the expanded path crosses
+  threshold `0x1b90` and programs the same address, control `0x8b03`, size
+  `0x1b90`. Alt 0 then ACKs while preserving the queue and ready latch. The
+  probe maps the helper's
   `0xc000....` and `0xc005....` control literals to RAM-backed guest addresses;
   this tests real instruction flow and register-value logic, not physical MMIO
   semantics or a DMA transfer. After alt 0's preserve check, the probe calls
-  real `FUN_bfc3125c` against that same queue: `0x3780 - 0x3720` leaves `0x60`,
-  ready remains set, and a synthetic clock value `0xa5` becomes `0xa4`. Control
-  bit OR behavior is checked in the separate completion boundary matrix. This
-  completion call is injected by the harness;
+  real `FUN_bfc3125c` against both queues: it subtracts `0x3720` from `0x3780`,
+  leaves `0x60`, keeps ready set, and changes synthetic clock value `0xa5` to
+  `0xa4`. Control bit OR behavior is checked in the separate completion
+  boundary matrix. These completion calls are injected by the harness;
   no hardware interrupt or DMA completion is observed. The earlier 71-packet
   timeout was a probe failure: its stale assertion expected the ready latch to
   remain clear, then entered the failure halt loop. USB/FIFO delivery, actual

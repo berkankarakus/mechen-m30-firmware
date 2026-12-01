@@ -148,20 +148,29 @@ for offset, value in producer_literals.items():
 Path(sys.argv[2]).write_bytes(segment)
 PY
 
-(
-  cd "$OUT"
-  "${CROSS}as" -EL -mabi=32 -mips32 -I "$OUT" \
-    -o qemu_usound_ep0_stream_probe.o "$ROOT/tools/emu/qemu_usound_ep0_stream_probe.S"
-  "${CROSS}ld" -EL -m elf32ltsmip \
-    -T "$ROOT/tools/emu/qemu_usound_ep0_stream_probe.ld" \
-    -o qemu_usound_ep0_stream_probe.elf qemu_usound_ep0_stream_probe.o
-)
+run_case() {
+  local name=$1
+  local format_flag=$2
+  local packet_bytes=$3
 
-"$PY" - "$QEMU" "$OUT/qemu_usound_ep0_stream_probe.elf" <<'PY'
+  (
+    cd "$OUT"
+    "${CROSS}as" -EL -mabi=32 -mips32 \
+      --defsym FORMAT_FLAG="$format_flag" \
+      --defsym PACKET_BYTES="$packet_bytes" \
+      -I "$OUT" \
+      -o "${name}.o" "$ROOT/tools/emu/qemu_usound_ep0_stream_probe.S"
+    "${CROSS}ld" -EL -m elf32ltsmip \
+      -T "$ROOT/tools/emu/qemu_usound_ep0_stream_probe.ld" \
+      -o "${name}.elf" "${name}.o"
+  )
+
+  "$PY" - "$QEMU" "$OUT/${name}.elf" "$format_flag" <<'PY'
 import subprocess
 import sys
 
-qemu, elf = sys.argv[1:]
+qemu, elf, format_flag = sys.argv[1:]
+expected_format = "format=24bit" if format_flag == "1" else "format=16bit"
 command = [
     qemu, "-M", "malta", "-cpu", "24Kc", "-m", "256M", "-nographic",
     "-monitor", "none", "-serial", "null", "-serial", "null",
@@ -175,13 +184,17 @@ except subprocess.TimeoutExpired as exc:
     if isinstance(output, bytes):
         output = output.decode(errors="replace")
     print(output, end="")
-    if "REAL USOUND EP0 STREAM PASS" in output:
+    if "REAL USOUND EP0 STREAM PASS" in output and expected_format in output:
         raise SystemExit(0)
-    raise SystemExit("QEMU EP0 probe timed out before PASS")
+    raise SystemExit(f"QEMU EP0 {expected_format} probe timed out before PASS")
 
 print(result.stdout, end="")
-if "REAL USOUND EP0 STREAM PASS" not in result.stdout:
-    raise SystemExit(f"QEMU EP0 probe failed (exit={result.returncode})")
+if "REAL USOUND EP0 STREAM PASS" not in result.stdout or expected_format not in result.stdout:
+    raise SystemExit(f"QEMU EP0 {expected_format} probe failed (exit={result.returncode})")
 if result.returncode != 0:
-    raise SystemExit(f"QEMU EP0 probe exited abnormally after PASS (exit={result.returncode})")
+    raise SystemExit(f"QEMU EP0 {expected_format} probe exited abnormally after PASS (exit={result.returncode})")
 PY
+}
+
+run_case direct16 0 192
+run_case expanded24 1 144

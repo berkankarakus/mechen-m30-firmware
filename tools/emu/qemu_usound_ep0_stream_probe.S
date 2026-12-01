@@ -75,18 +75,38 @@ _start:
 	sw $zero, 0($t0)
 	sw $zero, 4($t0)
 	li $t0, 0x80067020
-	sb $zero, 0($t0)
+	li $t1, FORMAT_FLAG
+	sb $t1, 0($t0)
 	li $t0, 0x80062000
 	li $t2, 0
 fill_packet:
 	sb $t2, 0($t0)
 	addiu $t0, $t0, 1
 	addiu $t2, $t2, 1
-	li $t3, 192
+	li $t3, PACKET_BYTES
 	bne $t2, $t3, fill_packet
 	 nop
+	.if FORMAT_FLAG == 1
+	/* Expected 3-to-4 output for the same 144-byte synthetic packet. */
+	li $t0, 0x80062000
+	li $t1, 0x80062100
+	li $t4, 48
+build_expanded_expected:
+	lbu $t5, 0($t0)
+	sb $zero, 0($t1)
+	sb $t5, 1($t1)
+	lbu $t5, 1($t0)
+	sb $t5, 2($t1)
+	lbu $t5, 2($t0)
+	sb $t5, 3($t1)
+	addiu $t0, $t0, 3
+	addiu $t1, $t1, 4
+	addiu $t4, $t4, -1
+	bnez $t4, build_expanded_expected
+	 nop
+	.endif
 	li $t0, 0x80060008
-	li $t1, 0xc0
+	li $t1, PACKET_BYTES
 	sb $t1, 0($t0)
 	sb $zero, 1($t0)
 	li $t0, 0x8006f020
@@ -125,37 +145,56 @@ producer_packet_loop:
 	 nop
 	li $t0, 0x80064040
 	lw $t1, 0($t0)
+	.if FORMAT_FLAG == 1
+	li $t2, 0x8b03
+	.else
 	li $t2, 0x4b03
+	.endif
 	bne $t1, $t2, fail_dma_setup
 	 nop
 	li $t0, 0x80064054
 	lw $t1, 0($t0)
+	.if FORMAT_FLAG == 1
+	li $t2, 0x1b90
+	.else
 	li $t2, 0x3720
+	.endif
 	bne $t1, $t2, fail_dma_setup
 	 nop
 	/* Check every copied ring byte against the repeating staged packet. */
 	li $t0, 0x80080000
+	.if FORMAT_FLAG == 1
+	li $t6, 0x80062100
+	li $t7, 0x800621c0
+	.else
+	li $t6, 0x80062000
+	li $t7, 0x800620c0
+	.endif
 	li $t1, 0
-	li $t2, 0
 	li $t5, 0x3780
 verify_ring:
 	lbu $t3, 0($t0)
-	bne $t3, $t2, fail_producer_data
+	lbu $t4, 0($t6)
+	bne $t3, $t4, fail_producer_data
 	 nop
 	addiu $t0, $t0, 1
+	addiu $t6, $t6, 1
 	addiu $t1, $t1, 1
-	addiu $t2, $t2, 1
-	li $t4, 192
-	bne $t2, $t4, verify_ring_next
+	bne $t6, $t7, verify_ring_next
 	 nop
-	move $t2, $zero
+	.if FORMAT_FLAG == 1
+	li $t6, 0x80062100
+	.else
+	li $t6, 0x80062000
+	.endif
 verify_ring_next:
 	bne $t1, $t5, verify_ring
 	 nop
 
 	/* DMA setup configures the same ring; no transfer is claimed here. */
 	li $t0, 0x80067020
-	sb $zero, 0($t0)
+	li $t1, FORMAT_FLAG
+	sb $t1, 0($t0)
 	li $t0, 0x80064000
 	sw $zero, 0($t0)
 	li $t0, 0x80065004
@@ -179,12 +218,20 @@ verify_ring_next:
 	 nop
 	li $t0, 0x80064040
 	lw $t1, 0($t0)
+	.if FORMAT_FLAG == 1
+	li $t2, 0x8b03
+	.else
 	li $t2, 0x4b03
+	.endif
 	bne $t1, $t2, fail_dma_setup
 	 nop
 	li $t0, 0x80064054
 	lw $t1, 0($t0)
+	.if FORMAT_FLAG == 1
+	li $t2, 0x1b90
+	.else
 	li $t2, 0x3720
+	.endif
 	bne $t1, $t2, fail_dma_setup
 	 nop
 
@@ -373,7 +420,11 @@ puthex_emit:
 .end puthex
 
 .section .rodata
-pass_text: .asciz "REAL USOUND EP0 STREAM PASS alt1-reset=1 producer=0x3780 packets=74 packet-bytes=192 threshold-cross=1 ready=1 completion-remains=0x60 ring-copy=all\r\n"
+.if FORMAT_FLAG == 1
+pass_text: .asciz "REAL USOUND EP0 STREAM PASS format=24bit alt1-reset=1 producer=0x3780 packets=74 packet-bytes=144 threshold-cross=1 ready=1 completion-remains=0x60 ring-copy=all\r\n"
+.else
+pass_text: .asciz "REAL USOUND EP0 STREAM PASS format=16bit alt1-reset=1 producer=0x3780 packets=74 packet-bytes=192 threshold-cross=1 ready=1 completion-remains=0x60 ring-copy=all\r\n"
+.endif
 fail_alt1_ack_text: .asciz "REAL USOUND EP0 FAIL alt1-ack\r\n"
 fail_setup_text: .asciz "REAL USOUND EP0 FAIL setup-copy\r\n"
 fail_alt1_state_text: .asciz "REAL USOUND EP0 FAIL alt1-state\r\n"

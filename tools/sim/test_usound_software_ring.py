@@ -35,6 +35,31 @@ class UsoundSoftwareRingTests(unittest.TestCase):
         self.assertEqual(ring.data[:4], expand_three_to_four(bytes((1, 2, 3))))
         self.assertEqual(ring.available, 4)
 
+    def test_expanded_stream_matches_the_qemu_24_bit_ring_and_dma_path(self) -> None:
+        ring = SoftwareRing()
+        packet = bytes(range(144))
+        ready_edges = 0
+
+        for _ in range(74):
+            ready_edges += int(ring.produce(packet, expanded=True))
+
+        expected_ring = expand_three_to_four(packet) * 74
+        self.assertEqual(len(expected_ring), 0x3780)
+        self.assertEqual(ring.data[:len(expected_ring)], expected_ring)
+        self.assertEqual(ring.write_offset, 0x3780)
+        self.assertEqual(ring.available, 0x3780)
+        self.assertEqual(ring.ready_signal, 1)
+        self.assertEqual(ready_edges, 1)
+
+        registers = build_dma_start_registers(1)
+        self.assertEqual(registers.channel_control, 0x8B03)
+        self.assertEqual(registers.size_register, 0x1B90)
+
+        completion = ring.complete_dma(clock_control=0xA5, dma_control=0)
+        self.assertEqual(ring.available, 0x60)
+        self.assertEqual(ring.ready_signal, 1)
+        self.assertEqual(completion.clock_control, 0xA4)
+
     def test_ready_edge_uses_format_specific_threshold(self) -> None:
         direct = SoftwareRing()
         self.assertFalse(direct.produce(bytes(DIRECT_READY_THRESHOLD - 1), expanded=False))
