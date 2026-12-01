@@ -124,6 +124,76 @@ class UnmodeledPathTests(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             apply_dae_update(AudDevDaeState(), bytes(structure), 44100)
 
+    def test_two_record_speaker_compensation_keeps_tables_opaque(self):
+        for source_flag, expected_source in ((0, "spk_comp.dat"), (1, "ram")):
+            with self.subTest(source=expected_source):
+                structure = bytearray(rock_structure(0))
+                structure[0x08] = 1
+                structure[0x93] = source_flag
+                structure[0x94:0x96] = (2).to_bytes(2, "little")
+                loader_calls = []
+                first_table = b"first123"
+                second_table = b"second!!"
+
+                def load_tables(source, record_count):
+                    loader_calls.append((source, record_count))
+
+                    return first_table, second_table
+
+                result = apply_dae_update(
+                    AudDevDaeState(speaker_compensation_capacity=16),
+                    bytes(structure),
+                    48000,
+                    load_speaker_compensation=load_tables,
+                )
+
+                self.assertEqual(loader_calls, [(expected_source, 2)])
+                self.assertEqual(result.bands, structure[0x10:0x90])
+                self.assertEqual(
+                    result.speaker_compensation.source,
+                    expected_source,
+                )
+                self.assertEqual(result.speaker_compensation.record_count, 2)
+                self.assertEqual(result.speaker_compensation.first_table, first_table)
+                self.assertEqual(result.speaker_compensation.second_table, second_table)
+
+    def test_speaker_compensation_only_models_the_probed_count_and_file_capacity(self):
+        structure = bytearray(rock_structure(0))
+        structure[0x08] = 1
+        structure[0x94:0x96] = (3).to_bytes(2, "little")
+        loader = lambda source, count: (bytes(count * 4), bytes(count * 4))
+
+        with self.assertRaises(NotImplementedError):
+            apply_dae_update(
+                AudDevDaeState(speaker_compensation_capacity=16),
+                bytes(structure),
+                48000,
+                load_speaker_compensation=loader,
+            )
+
+    def test_speaker_compensation_rejects_unprobed_sample_rates(self):
+        structure = bytearray(rock_structure(0))
+        structure[0x08] = 1
+        structure[0x94:0x96] = (2).to_bytes(2, "little")
+        loader = lambda source, count: (bytes(count * 4), bytes(count * 4))
+
+        with self.assertRaises(NotImplementedError):
+            apply_dae_update(
+                AudDevDaeState(speaker_compensation_capacity=16),
+                bytes(structure),
+                44100,
+                load_speaker_compensation=loader,
+            )
+
+        structure[0x94:0x96] = (2).to_bytes(2, "little")
+        with self.assertRaises(NotImplementedError):
+            apply_dae_update(
+                AudDevDaeState(speaker_compensation_capacity=1),
+                bytes(structure),
+                48000,
+                load_speaker_compensation=loader,
+            )
+
     def test_mode_one_exact_frequency_and_range_adjustments_match_probe(self):
         structure = bytearray(rock_structure(0))
         structure[0xC0:0xD8] = bytes(0x18)

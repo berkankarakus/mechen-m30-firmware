@@ -58,7 +58,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from auddev_dae_update import AudDevDaeState, apply_dae_update
+from auddev_dae_update import (
+    AudDevDaeState,
+    SpeakerCompensationLoader,
+    apply_dae_update,
+)
 from dsp_model import (
     DAE_CONFIG_BYTES,
     DAE_EQ_MAX_SAMPLE_RATE_HZ,
@@ -326,6 +330,7 @@ class FirmwareEqAudioSession:
         *,
         auddev_input: AudDevDaeState | None = None,
         delay_and_read_busy_gate: Callable[[], int] | None = None,
+        load_speaker_compensation: SpeakerCompensationLoader | None = None,
     ) -> str:
         self.last_dsp_name = self.flow.play(sample_rate_hz)
         input_state = auddev_input if auddev_input is not None else AudDevDaeState()
@@ -337,6 +342,7 @@ class FirmwareEqAudioSession:
             self.flow.shared_memory,
             sample_rate_hz,
             delay_and_read_busy_gate=delay_and_read_busy_gate,
+            load_speaker_compensation=load_speaker_compensation,
         )
 
         return self.last_dsp_name
@@ -368,6 +374,18 @@ class FirmwareEqAudioSession:
                     "drc_flag_40": auddev.drc_flag_40,
                     "band_bytes": len(auddev.bands),
                     "input": self.last_auddev_input_source,
+                    "speaker_compensation_capacity": auddev.speaker_compensation_capacity,
+                    "speaker_compensation": (
+                        {
+                            "enabled": True,
+                            "source": auddev.speaker_compensation.source,
+                            "record_count": auddev.speaker_compensation.record_count,
+                            "first_table": auddev.speaker_compensation.first_table.hex(),
+                            "second_table": auddev.speaker_compensation.second_table.hex(),
+                        }
+                        if auddev.speaker_compensation is not None
+                        else None
+                    ),
                 }
                 if auddev is not None
                 else None

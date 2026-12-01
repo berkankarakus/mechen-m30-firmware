@@ -239,9 +239,16 @@ class M30PreviewSessionTests(unittest.TestCase):
             def __init__(self) -> None:
                 self.received_callback = None
 
-            def play(self, sample_rate_hz, *, delay_and_read_busy_gate=None):
+            def play(
+                self,
+                sample_rate_hz,
+                *,
+                delay_and_read_busy_gate=None,
+                load_speaker_compensation=None,
+            ):
                 self.sample_rate_hz = sample_rate_hz
                 self.received_callback = delay_and_read_busy_gate
+                self.received_speaker_loader = load_speaker_compensation
 
                 return "modeled-dsp"
 
@@ -258,6 +265,15 @@ class M30PreviewSessionTests(unittest.TestCase):
         )
         self.assertEqual(eq.sample_rate_hz, 44100)
         self.assertIs(eq.received_callback, callback)
+
+        def speaker_loader(source, record_count):
+            return bytes(record_count * 4), bytes(record_count * 4)
+
+        session.play_with_eq(
+            48000,
+            load_speaker_compensation=speaker_loader,
+        )
+        self.assertIs(eq.received_speaker_loader, speaker_loader)
 
     def test_play_without_busy_callback_keeps_legacy_eq_model_compatible(self) -> None:
         class LegacyEq:

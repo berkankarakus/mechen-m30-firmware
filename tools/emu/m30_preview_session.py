@@ -24,6 +24,9 @@ from lcd_transfer import LcdTransferBoundary
 from m30_ui import NowPlaying
 
 
+SpeakerCompensationLoader = Callable[[str, int], tuple[bytes, bytes]]
+
+
 class CallbackBoundary(Protocol):
     """Minimal injected interface for the recovered callback envelope."""
 
@@ -62,6 +65,7 @@ class EqAudioSession(Protocol):
         sample_rate_hz: int,
         *,
         delay_and_read_busy_gate: Callable[[], int] | None = None,
+        load_speaker_compensation: SpeakerCompensationLoader | None = None,
     ) -> str:
         ...
 
@@ -172,14 +176,19 @@ class M30PreviewSession:
         sample_rate_hz: int,
         *,
         delay_and_read_busy_gate: Callable[[], int] | None = None,
+        load_speaker_compensation: SpeakerCompensationLoader | None = None,
     ) -> str:
         if self.eq is None:
             raise RuntimeError("EQ/DAE host model is not configured")
 
-        if delay_and_read_busy_gate is not None:
+        if (
+            delay_and_read_busy_gate is not None
+            or load_speaker_compensation is not None
+        ):
             return self.eq.play(
                 sample_rate_hz,
                 delay_and_read_busy_gate=delay_and_read_busy_gate,
+                load_speaker_compensation=load_speaker_compensation,
             )
 
         return self.eq.play(sample_rate_hz)

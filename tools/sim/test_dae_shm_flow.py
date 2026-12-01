@@ -347,6 +347,39 @@ class FirmwareEqAudioSessionTests(unittest.TestCase):
             session.flow.shared_memory[0x10:0x90],
         )
 
+    def test_play_exposes_only_caller_supplied_speaker_tables(self):
+        configuration = bytearray(DAE_CONFIG_BYTES)
+        configuration[0x08] = 1
+        configuration[0x94:0x96] = (2).to_bytes(2, "little")
+        session = FirmwareEqAudioSession(
+            state_flag=1,
+            dae_configuration=bytes(configuration),
+            config_entry_parameter=0,
+            custom_gains=(0, 0, 0, 0, 0, 0, 0),
+        )
+        first_table = b"first123"
+        second_table = b"second!!"
+
+        def load_tables(source, record_count):
+            self.assertEqual((source, record_count), ("spk_comp.dat", 2))
+
+            return first_table, second_table
+
+        session.play(
+            48000,
+            auddev_input=AudDevDaeState(speaker_compensation_capacity=16),
+            load_speaker_compensation=load_tables,
+        )
+
+        self.assertEqual(
+            session.last_auddev_state.speaker_compensation.first_table,
+            first_table,
+        )
+        self.assertEqual(
+            session.trace()["auddev"]["speaker_compensation"]["second_table"],
+            second_table.hex(),
+        )
+
     def test_cancel_restores_slider_but_not_the_last_previewed_engine_curve(self):
         session = self.make()
         session.edit_custom(0, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)

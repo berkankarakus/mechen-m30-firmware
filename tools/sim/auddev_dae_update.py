@@ -16,21 +16,56 @@ function at window ``0x9400``.  The values below were measured by
 
 The modeled adjustment cases are the p-code-probed mode-1 frequency ranges,
 the mode-1 exact-frequency corrections at ``+0xcc..+0xd7``, and the mode-2
-``+0xc2`` correction. Speaker-compensation and busy paths also raise instead
-of guessing. This describes aud_dev's internal bytes only, not DSP output.
+``+0xc2`` correction. Speaker compensation is limited to the probed 48 kHz,
+two-record case with an explicit synthetic source loader; other cases fail
+closed. A busy input likewise requires a synthetic post-delay gate observation.
+This describes aud_dev's internal bytes only, not DSP output.
 """
 
 from __future__ import annotations
 
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from dsp_model import DAE_CONFIG_BYTES, DAE_EQ_MAX_SAMPLE_RATE_HZ
 
 
 BAND_BYTES = 0x80
 BAND_SOURCE_OFFSET = 0x10
+SPEAKER_COMPENSATION_FILE_SOURCE = "spk_comp.dat"
+SPEAKER_COMPENSATION_RAM_SOURCE = "ram"
+
+SpeakerCompensationLoader = Callable[[str, int], tuple[bytes, bytes]]
+
+
+@dataclass(frozen=True)
+class SpeakerCompensationState:
+    """The two opaque speaker tables loaded by the measured ``+8`` path."""
+
+    source: str
+    record_count: int
+    first_table: bytes
+    second_table: bytes
+
+    def __post_init__(self) -> None:
+        if self.source not in (
+            SPEAKER_COMPENSATION_FILE_SOURCE,
+            SPEAKER_COMPENSATION_RAM_SOURCE,
+        ):
+            raise ValueError(
+                "speaker compensation source must be file-backed or RAM-backed"
+            )
+
+        if self.record_count < 0:
+            raise ValueError("speaker compensation record count cannot be negative")
+
+        expected_table_bytes = self.record_count * 4
+        if len(self.first_table) != expected_table_bytes:
+            raise ValueError("first speaker table size does not match its record count")
+
+        if len(self.second_table) != expected_table_bytes:
+            raise ValueError("second speaker table size does not match its record count")
 
 
 @dataclass(frozen=True)
@@ -41,10 +76,17 @@ class AudDevDaeState:
     busy_28: int = 0
     drc_flag_40: int = 0
     bands: bytes = bytes(BAND_BYTES)
+    speaker_compensation_capacity: int = 0
+    speaker_compensation: SpeakerCompensationState | None = None
 
     def __post_init__(self) -> None:
         if len(self.bands) != BAND_BYTES:
             raise ValueError("aud_dev band copy must be exactly 0x80 bytes")
+
+        if not 0 <= self.speaker_compensation_capacity <= 0xFFFF:
+            raise ValueError(
+                "speaker compensation capacity must fit an unsigned halfword"
+            )
 
 
 class AudDevDaeBusyError(RuntimeError):
@@ -60,12 +102,17 @@ def apply_dae_update(
     sample_rate_hz: int,
     *,
     delay_and_read_busy_gate: Callable[[], int] | None = None,
+    load_speaker_compensation: SpeakerCompensationLoader | None = None,
 ) -> AudDevDaeState:
     """Return the state after one ``a0 == 1`` update at the given sample rate.
 
     A nonzero busy gate reaches one kernel delay call. The callback is a
     synthetic external boundary that returns the gate byte observed after that
     delay; it does not model the kernel delay service's return value or timing.
+
+    When ``dae_configuration[8]`` is 1, an explicit loader must provide the two
+    opaque table byte strings measured for count 2 at 48 kHz. The loader stands
+    in for VFS or VM reads; it does not model those services or DSP use.
     """
     if len(dae_configuration) != DAE_CONFIG_BYTES:
         raise ValueError("DAE configuration must be exactly 0xf0 bytes")
@@ -90,15 +137,51 @@ def apply_dae_update(
                 "aud_dev returned -1 after one delay with the busy gate set"
             )
 
-        state = AudDevDaeState(
-            eq_flag_3a=state.eq_flag_3a,
-            busy_28=0,
-            drc_flag_40=state.drc_flag_40,
-            bands=state.bands,
-        )
+        state = replace(state, busy_28=0)
 
+    speaker_compensation = None
     if dae_configuration[0x08] == 1:
-        raise NotImplementedError("the speaker-compensation path reads a file")
+        if sample_rate_hz != DAE_EQ_MAX_SAMPLE_RATE_HZ:
+            raise NotImplementedError(
+                "speaker compensation was only probed at 48000 Hz"
+            )
+
+        if load_speaker_compensation is None:
+            raise NotImplementedError(
+                "speaker compensation requires an explicit synthetic table loader"
+            )
+
+        record_count = struct.unpack_from("<H", dae_configuration, 0x94)[0]
+        if record_count != 2:
+            raise NotImplementedError(
+                "speaker compensation is modeled only for the probed two-record case"
+            )
+
+        file_backed = dae_configuration[0x93] == 0
+        if file_backed and state.speaker_compensation_capacity < record_count:
+            raise NotImplementedError(
+                "the file-backed capacity failure enters an unmodeled debug loop"
+            )
+
+        source = (
+            SPEAKER_COMPENSATION_FILE_SOURCE
+            if file_backed
+            else SPEAKER_COMPENSATION_RAM_SOURCE
+        )
+        tables = load_speaker_compensation(source, record_count)
+        if not isinstance(tables, tuple) or len(tables) != 2:
+            raise ValueError("speaker table loader must return exactly two byte strings")
+
+        first_table, second_table = tables
+        if not isinstance(first_table, bytes) or not isinstance(second_table, bytes):
+            raise ValueError("speaker table loader must return byte strings")
+
+        speaker_compensation = SpeakerCompensationState(
+            source,
+            record_count,
+            first_table,
+            second_table,
+        )
 
     eq_flag = state.eq_flag_3a
     bands = state.bands
@@ -120,7 +203,14 @@ def apply_dae_update(
     else:
         busy = 1
 
-    return AudDevDaeState(eq_flag, busy, drc_flag, bands)
+    return AudDevDaeState(
+        eq_flag,
+        busy,
+        drc_flag,
+        bands,
+        state.speaker_compensation_capacity,
+        speaker_compensation,
+    )
 
 
 def _apply_measured_band_adjustments(

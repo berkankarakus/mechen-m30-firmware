@@ -117,6 +117,10 @@ both source branches set the consumer's speaker-group enable/count word at
 remain byte-identical to the supplied bands when all correction fields are
 zero. This does not identify the meaning or audible use of the two loaded
 speaker tables; their contents and downstream consumer remain unknown.
+The host model exposes this case only through an explicit synthetic table
+loader, and only at 48 kHz with count 2 (plus sufficient file-backed capacity).
+Other inputs remain fail-closed; the modeled table bytes are opaque and are
+not converted into a DSP or audible-effect claim.
 
 The decompile also shows a final rate guard: when the stored rate is above
 48 kHz, it clears consumer-state fields at byte offsets `+0x40`, `+0x3a`, and
