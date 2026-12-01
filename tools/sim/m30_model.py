@@ -13,6 +13,8 @@ import re
 import unicodedata
 from typing import Iterable, Sequence
 
+from dac_volume import DacCall, mengine_volume_calls
+
 
 _CHUNK_RE = re.compile(r"(\d+)")
 
@@ -275,7 +277,7 @@ class SleepTimerState:
 
 @dataclass
 class VolumeLimitState:
-    """Model the documented UI-level volume cap without claiming DAC scaling."""
+    """Model the documented UI-level volume cap and the DAC calls it leads to."""
 
     limit: int = DEFAULT_VOLUME_LIMIT
 
@@ -292,6 +294,16 @@ class VolumeLimitState:
         self._validate_level(requested_level)
 
         return min(requested_level, self.limit)
+
+    def dac_calls(self, requested_level: int, mode: int = 0) -> tuple[DacCall, ...]:
+        """Return MEngine's drv_dac calls for the clamped level and output mode.
+
+        The level is the 0..100 byte at ``0x9fc1a1c8+6`` that MEngine
+        ``FUN_60210d00`` applies; that the UI cap clamps it before it is stored
+        is an assumption of this model, and the output modes' product meaning
+        is not recovered (see ``dac_volume``).
+        """
+        return mengine_volume_calls(mode, self.clamp(requested_level))
 
     @staticmethod
     def _validate_level(level: int) -> None:

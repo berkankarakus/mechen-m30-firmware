@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import unittest
 
+from dac_volume import DacCall
 from m30_model import (
     ArtworkSession,
     CardChangePolicy,
@@ -205,6 +206,21 @@ class IndexReturnPathTests(unittest.TestCase):
 
 
 class VolumeLimitTests(unittest.TestCase):
+    def test_dac_calls_use_the_clamped_level_and_the_mode(self):
+        state = VolumeLimitState(50)
+        self.assertEqual(
+            state.dac_calls(80),
+            (DacCall(3, 50), DacCall(2, 50)),
+        )
+        self.assertEqual(
+            state.dac_calls(80, mode=2),
+            (DacCall(3, 100), DacCall(2, 50)),
+        )
+        self.assertEqual(
+            state.dac_calls(20, mode=1),
+            (DacCall(3, 0x51), DacCall(2, 20)),
+        )
+
     def test_documented_default_limit_is_full_volume_range(self):
         state = VolumeLimitState()
 
