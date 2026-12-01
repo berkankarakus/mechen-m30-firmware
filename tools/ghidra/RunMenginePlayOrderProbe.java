@@ -18,14 +18,21 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
     private static final long COMMAND = 0xbfc11cc4L;
     private static final long KERNEL = 0xbfc11cc8L;
     private static final long STOP = 0x700300L;
-    private static final long RAM = 0x9fc15000L;
-    private static final int RAM_SIZE = 0x6000;
     private static final long STACK = 0x9fc19000L;
     private static final long SETTINGS = 0x9fc15d9cL;
     private static final long LOCAL = 0x9fc15dd4L;
     private static final long SELECTOR = 0x9fc15cc9L;
     private static final long SHM_CELL = 0x9fc15ee4L;
     private static final long SHARED = 0x9fc1a400L;
+    private static final long MMM_MP_DISPATCHER = 0x68092d00L;
+    private static final long MMM_MP_PLAY_HANDLER = 0x68012da0L;
+    private static final long MMM_MP_DSP_START = 0x68312d00L;
+    private static final long MMM_MP_CONTEXT = 0x9fc18000L;
+    private static final long MMM_MP_SHM_CELL = 0x9fc13b04L;
+    private static final long MMM_MP_COPY = 0xbfc13948L;
+    private static final long MMM_MP_OPEN = 0xbfc1394cL;
+    private static final long MMM_MP_AUDIO_DEVICE = 0xbfc13944L;
+    private static final long MMM_MP_DECODER = 0xbfc13940L;
 
     private Address addr(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -55,14 +62,30 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
     }
 
     @Override public void run() throws Exception {
+        boolean linkedMode = getScriptArgs().length == 1
+            && "linked".equals(getScriptArgs()[0]);
+        require(getScriptArgs().length == 0 || linkedMode,
+            "optional argument must be 'linked'");
+
         Memory memory = currentProgram.getMemory();
-        memory.createInitializedBlock("play_order_ram", addr(RAM),
-            new ByteArrayInputStream(new byte[RAM_SIZE]), RAM_SIZE, monitor, false)
+        memory.createInitializedBlock("play_order_ram", addr(0x9fc13000L),
+            new ByteArrayInputStream(new byte[0x8000]), 0x8000, monitor, false)
+            .setWrite(true);
+        memory.createInitializedBlock("play_order_mmio0", addr(0xc0000000L),
+            new ByteArrayInputStream(new byte[0x2000]), 0x2000, monitor, false)
+            .setWrite(true);
+        memory.createInitializedBlock("play_order_mmio1", addr(0xc00b0000L),
+            new ByteArrayInputStream(new byte[0x100]), 0x100, monitor, false)
             .setWrite(true);
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> events = new ArrayList<>();
+        List<String> mmmMpOpenedNames = new ArrayList<>();
         long modeCallbackReturn = -1;
+        long mmmMpReturn = -1;
         boolean modeCallbackReturned = false;
+        boolean mmmMpDispatchActive = false;
+        boolean mmmMpPlayHandlerEntered = false;
+        boolean mmmMpDspStartEntered = false;
         try {
             emulator.registerCallOtherCallback("setISAMode", new BreakCallBack() {
                 @Override public boolean pcodeCallback(PcodeOpRaw op) { return true; }
@@ -85,6 +108,20 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                 if (pc == STOP) {
                     returned = true;
                     break;
+                }
+                if (mmmMpDispatchActive && pc == mmmMpReturn) {
+                    require(mmmMpDspStartEntered,
+                        "mmm_mp command 0x19 returned before DSP start");
+                    require(mmmMpOpenedNames.equals(List.of("adWMA.dsp", "adppdrc.dsp")),
+                        "unexpected linked DSP opens: " + mmmMpOpenedNames);
+                    events.add("mmm_mp-dispatch-return");
+                    println(String.format(
+                        "MENGINE MMM_MP RETURN opens=%s shared+2=%d",
+                        mmmMpOpenedNames,
+                        emulator.readMemory(addr(SHARED + 2), 1)[0] & 255));
+                    emulator.writeRegister("v0", 0);
+                    mmmMpDispatchActive = false;
+                    continue;
                 }
                 if (modeCallbackReturn == pc) {
                     int stateByte = emulator.readMemory(addr(0x9fc1a1cdL), 1)[0] & 0xff;
@@ -142,7 +179,69 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                     require(operation == 0x49 && id == 3,
                         String.format("unexpected kernel op 0x%x id=%d", operation, id));
                     events.add("attach-id3");
+                    if (linkedMode) {
+                        putWord(emulator, MMM_MP_SHM_CELL, SHARED);
+                    }
                     returnFromStub(emulator, SHARED);
+                    continue;
+                }
+                if (mmmMpDispatchActive && pc == MMM_MP_DSP_START) {
+                    require(reg(emulator, "a0") == MMM_MP_CONTEXT,
+                        "mmm_mp DSP start received the wrong context");
+                    require((emulator.readMemory(addr(SHARED + 2), 1)[0] & 255) == 1,
+                        "mmm_mp did not observe MEngine's copied processing flag");
+                    events.add("mmm_mp-dsp-start");
+                    mmmMpDspStartEntered = true;
+                }
+                if (mmmMpDispatchActive && pc == MMM_MP_PLAY_HANDLER) {
+                    require(reg(emulator, "a0") == MMM_MP_CONTEXT,
+                        "mmm_mp PLAY handler received the wrong context");
+                    events.add("mmm_mp-play-handler");
+                    mmmMpPlayHandlerEntered = true;
+                }
+                if (mmmMpDispatchActive && pc == MMM_MP_COPY) {
+                    long dst = reg(emulator, "a0");
+                    long src = reg(emulator, "a1");
+                    int length = (int)reg(emulator, "a2");
+                    long operation = reg(emulator, "a3");
+                    require(src == 0 && length == 0x20 && operation == 1,
+                        String.format("unexpected mmm_mp fill: %08x,%08x,%08x,%08x",
+                            dst, src, length, operation));
+                    emulator.writeMemory(addr(dst), new byte[length]);
+                    returnFromStub(emulator, 0);
+                    continue;
+                }
+                if (mmmMpDispatchActive && pc == MMM_MP_OPEN) {
+                    long filename = reg(emulator, "a0");
+                    long index = reg(emulator, "a1");
+                    long operation = reg(emulator, "a3");
+                    if (operation == 3) {
+                        String openedName = readCString(emulator, filename);
+                        require(index == mmmMpOpenedNames.size(),
+                            "unexpected mmm_mp DSP open order: " + mmmMpOpenedNames);
+                        mmmMpOpenedNames.add(openedName);
+                        long handle = 0x1100 + mmmMpOpenedNames.size();
+                        println(String.format(
+                            "MENGINE MMM_MP OPEN index=%d name=%s synthetic_handle=0x%x",
+                            index,
+                            openedName,
+                            handle));
+                        returnFromStub(emulator, handle);
+                    } else {
+                        require(operation == 0x14 && filename == 0x1d,
+                            String.format("unexpected mmm_mp file close: %08x,%08x,%08x",
+                                filename, index, operation));
+                        returnFromStub(emulator, 0);
+                    }
+                    continue;
+                }
+                if (mmmMpDispatchActive
+                        && (pc == MMM_MP_AUDIO_DEVICE || pc == MMM_MP_DECODER)) {
+                    println(String.format(
+                        "MENGINE MMM_MP SERVICE address=0x%08x op=0x%02x synthetic_return=0",
+                        pc,
+                        reg(emulator, "a3")));
+                    returnFromStub(emulator, 0);
                     continue;
                 }
                 if (pc == COMMAND) {
@@ -155,6 +254,29 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                     events.add(String.format("command-%02x", command));
                     println(String.format("MENGINE PLAY CALL command=0x%02x handle=0x%08x arg=0x%08x",
                         command, handle, reg(emulator, "a2")));
+                    if (linkedMode && command == 0x19) {
+                        require(!mmmMpDispatchActive, "mmm_mp dispatcher was entered twice");
+                        require(handle == 0x12345678L && reg(emulator, "a2") == 0,
+                            "unexpected MEngine PLAY command tuple");
+                        require((emulator.readMemory(addr(SHARED + 2), 1)[0] & 255) == 1,
+                            "MEngine shared copy did not preserve the seeded +2 flag");
+                        require((emulator.readMemory(addr(MMM_MP_SHM_CELL), 4)[0] & 255) == 0,
+                            "mmm_mp SHM cell was unexpectedly initialized before kernel attach");
+                        putWord(emulator, MMM_MP_CONTEXT + 0x80, 2);
+                        putWord(emulator, MMM_MP_CONTEXT + 0x84, 1);
+                        putWord(emulator, MMM_MP_CONTEXT + 0x8c, 0x30);
+                        putWord(emulator, MMM_MP_CONTEXT + 0x90, 44100);
+                        putWord(emulator, MMM_MP_CONTEXT + 400, 2);
+                        mmmMpReturn = reg(emulator, "ra") & ~1L;
+                        mmmMpDispatchActive = true;
+                        events.add("mmm_mp-dispatch-19");
+                        emulator.writeRegister("a0", MMM_MP_CONTEXT);
+                        emulator.writeRegister("a1", 0x19);
+                        emulator.writeRegister("a2", 0);
+                        emulator.writeRegister("a3", 0);
+                        emulator.writeRegister("pc", MMM_MP_DISPATCHER);
+                        continue;
+                    }
                     returnFromStub(emulator, 0);
                     continue;
                 }
@@ -167,13 +289,44 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
             }
             require(returned, "_play did not return");
             require(modeCallbackReturned, "real mode callback did not return to _play");
-            require(events.equals(List.of("prepare", "mode-callback", "shared-copy",
-                    "attach-id3", "command-1f", "command-02", "command-19")),
+            List<String> expectedEvents = new ArrayList<>(List.of("prepare", "mode-callback",
+                "shared-copy", "attach-id3", "command-1f", "command-02", "command-19"));
+            if (linkedMode) {
+                expectedEvents.addAll(List.of(
+                    "mmm_mp-dispatch-19",
+                    "mmm_mp-play-handler",
+                    "mmm_mp-dsp-start",
+                    "mmm_mp-dispatch-return"));
+            }
+            require(events.equals(expectedEvents),
                 "unexpected _play event order: " + events);
             println("MENGINE PLAY ORDER P-CODE PASS events=" + events
-                + " real=mode-callback synthetic=prepare,memcpy,SHM-attach,mmm-command");
+                + " real=mode-callback"
+                + (linkedMode
+                    ? ",mmm_mp-dispatch,play-handler,DSP-start"
+                    : "")
+                + " synthetic=prepare,memcpy,SHM-attach,mmm-command-dispatch");
+            if (linkedMode) {
+                require(mmmMpPlayHandlerEntered, "mmm_mp PLAY handler was not entered");
+                println("MENGINE MMM_MP LINKED P-CODE PASS command=0x19 dispatcher=0x68092d00"
+                    + " handler=0x68012da0 dsp_start=0x68312d00 opens=" + mmmMpOpenedNames
+                    + " shared_source=synthetic-kernel-attach synthetic=handle-to-context-dispatch,file-open,file-close,device-services,MMIO");
+            }
         } finally {
             emulator.dispose();
         }
+    }
+
+    private String readCString(EmulatorHelper emulator, long location) throws Exception {
+        StringBuilder value = new StringBuilder();
+        for (int index = 0; index < 64; index++) {
+            int next = emulator.readMemory(addr(location + index), 1)[0] & 255;
+            if (next == 0) {
+                return value.toString();
+            }
+            value.append((char)next);
+        }
+
+        throw new Exception(String.format("unterminated string at 0x%08x", location));
     }
 }

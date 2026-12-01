@@ -279,10 +279,10 @@ stub, shared buffer; real: `FUN_40dd4c00`, `FUN_40dd4d60`, `FUN_40dd4fe8`,
 | 2 | 0/1 | 0/1 | runs, command `0x1f` sent | 0/1 | `adppext.dsp` / `adppext.dsp` |
 
 The selector (Off or Rock) changes only `+7` and `+0xd`, never `+2/+3`; forcing
-local `+0x0c = 1` skips the body. The DSP column applies the decoded
-`mmm_mp.al` rule to the shared byte (that function was not run). `FUN_40dd4d60`
-does not write the `0x55b9` DAE magic; the probe sets it, standing in for
-`FUN_40054ccc`.
+local `+0x0c = 1` skips the body. The DSP columns apply the independently
+probe-verified `mmm_mp.al` rule to the shared byte. The config cases were not
+all replayed through one common session. `FUN_40dd4d60` does not write the
+`0x55b9` DAE magic; the probe sets it, standing in for `FUN_40054ccc`.
 
 Result of the model: with the config default (item `0x96` = 1) the persisted
 `+0x18` byte is 1, so the builder gate is open; MEngine's local structure is the
@@ -294,6 +294,29 @@ rewritten by something else. This reverses the first model, which assumed a
 zero local structure; that came from the BSS range, but `FUN_60050d00` overwrites
 the structure from flash before use (`mengine.ap`'s BSS still covers
 `0x9fc15dd4`, header `0x9fc15c08` plus `0x3e4`).
+
+## Linked MEngine PLAY to `mmm_mp` DSP-start probe
+
+`bash tools/ghidra/run_mengine_mmm_mp_linked_probe.sh` maps the hash-checked
+MEngine image, then adds the `mmm_mp.al` dispatcher, PLAY-handler, DSP-start,
+and resident segments to the same Ghidra program. One MIPS16 p-code session
+runs MEngine `_play` and continues through the real `mmm_mp` command dispatcher
+(`0x68092d00`), PLAY handler (`0x68012da0`), and DSP start (`FUN_68312d00`).
+For the seeded 44.1 kHz context, the log records the decoder request
+`adWMA.dsp` followed by `adppdrc.dsp`; the latter observes `SHM+2=1`, copied by
+MEngine from its local DAE structure. The event sequence is
+`SHM copy → op 0x49 attach → command 0x1f → command 0x02 → command 0x19 →
+mmm_mp PLAY handler → DSP start → return`.
+
+The continuation at the MEngine command boundary translates its synthetic
+handle to a seeded `mmm_mp` context and enters the actual module dispatcher.
+Kernel op `0x49` returns the shared pointer synthetically and the probe places
+that pointer in the module's SHM cell. Preparation, memory copy, file open and
+close, audio-device/decoder services, RAM, and MMIO are also synthetic. This
+proves the code-level call and data path under those shims; it does not prove
+that firmware dispatches or schedules the module this way, that the DSP file
+loads, or that audio output changes. The full flag/rate matrix remains in the
+separate `run_mmm_mp_dsp_start_probe.sh` probe.
 
 Not established (INFERENCE overall): that no other code rewrites the flash
 blocks between `config.ap`'s save and MEngine's read, that the ROM

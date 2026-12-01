@@ -35,7 +35,13 @@ function boundaries and show unresolved registers.
 PYTHONPATH=tools/sim python3 -m unittest test_kernel_ops test_driver_bank_table
 bash tools/ghidra/run_kernel_shm_ops_probe.sh
 bash tools/ghidra/run_config_to_mengine_dae_chain_probe.sh
+bash tools/ghidra/run_mengine_mmm_mp_linked_probe.sh
 ```
+
+The linked probe runs the real MEngine `_play`, `mmm_mp` command dispatcher,
+PLAY handler, and DSP-start function in one p-code session. Its synthetic
+handle-to-context dispatch, kernel SHM return, file/device services, RAM, and
+MMIO are listed in [`findings-kernel-op-table.md`](../../findings-kernel-op-table.md#linked-mengine-play-to-mmm_mp-dsp-start-probe).
 
 `tools/ghidra/CallersOf.java`, `FindA3Ops.java`, `FindImm.java` and
 `FindImmStore.java` were used to find call sites and immediates.
