@@ -180,3 +180,26 @@ the message-handler table at file `0x1b14..0x1b60` points `0x311` PLAY at
   message reaches `FUN_600911b0`, and mode 4 makes that PLAY a no-op reset.
 * UNKNOWN: who sends that `0x311` after an end of track (the `music.ap` side or
   the resident event queue) is not traced.
+
+### `music.ap` side: where `0x311` PLAY is sent (static, 2026-12-01)
+
+* VERIFIED (bytes + decompile): the resident function at `0xbfc16588` in
+  `music.ap` (segment file `0xc00`, VA `0xbfc16400`) starts with a `save`, loads
+  `0x311` (extended `li v0`, halfwords `f300 6a11`), zeroes two argument
+  registers and calls through a pointer. Its pointer `0xbfc16589` appears in
+  `music.ap` only twice: at file `0x3b48` (VA `0x40155348`, used by the artwork
+  refresh `FUN_40154ddc`, already documented) and at file `0x9724` (VA
+  `0x40454f24`, used by `FUN_40454df4`, a decoder open path that calls it after
+  an open error code `-0x7fe7` when the byte at `+0x60` of its context is not 1).
+  So `music.ap` sends PLAY from a flag-driven refresh and from an open-failure
+  path.
+* VERIFIED (decompile): the `music.ap` main loop `FUN_4011508c` sets event flag
+  `0x200` in the word at `0x9fc15418` when the byte at `0x9fc156cc` is 4, the
+  word at `0x9fc15414` is below 11, and the words at `0x9fc15420` and
+  `0x9fc15424` are equal. The next loop pass clears `0x200` and calls the event
+  handler `FUN_400d4edc`. The `<11` limit mirrors the poller's 11000 ms
+  preview-next threshold, and `4` matches the mode value the poller sends, but
+  that these cells carry the same quantities is INFERENCE (cell meanings are
+  not resolved; `0x9fc156cc` appears in `music.ap` and `setting.ap` only).
+* UNKNOWN: what writes `0x9fc156cc`, `0x9fc15414`, `0x9fc15420` and
+  `0x9fc15424` during playback, and what `FUN_400d4edc` does with the event.
