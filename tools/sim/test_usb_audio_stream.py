@@ -55,6 +55,75 @@ class UsbAudioStreamTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stream.submit_packet(bytes(204))
 
+    def test_set_interface_resets_ring_only_for_interface_one_alt_one(self) -> None:
+        stream = UsbAudioStream(write_offset=456)
+        stream.ring.read_offset = 321
+        stream.ring.available = 200
+        stream.ring.reset_signal = 1
+        stream.storage[:4] = b"test"
+
+        self.assertTrue(stream.set_interface(1, interface_index=1))
+        self.assertEqual(stream.write_offset, 0)
+        self.assertEqual(stream.ring.read_offset, 0)
+        self.assertEqual(stream.ring.available, 0)
+        self.assertEqual(stream.ring.reset_signal, 0)
+        self.assertEqual(stream.storage[:4], b"test")
+
+    def test_set_interface_preserves_ring_for_other_descriptor_interfaces(self) -> None:
+        for interface_index in (0, 2):
+            with self.subTest(interface_index=interface_index):
+                stream = UsbAudioStream(write_offset=456)
+                stream.ring.read_offset = 321
+                stream.ring.available = 200
+                stream.ring.reset_signal = 1
+                before = (
+                    stream.write_offset,
+                    stream.ring.read_offset,
+                    stream.ring.available,
+                    stream.ring.reset_signal,
+                )
+
+                self.assertFalse(stream.set_interface(1, interface_index=interface_index))
+                self.assertEqual(
+                    (
+                        stream.write_offset,
+                        stream.ring.read_offset,
+                        stream.ring.available,
+                        stream.ring.reset_signal,
+                    ),
+                    before,
+                )
+
+    def test_set_interface_rejects_unmodeled_values(self) -> None:
+        stream = UsbAudioStream()
+
+        with self.assertRaises(ValueError):
+            stream.set_interface(1, interface_index=0x10000)
+
+        with self.assertRaises(ValueError):
+            stream.set_interface(0x10000)
+
+        with self.assertRaises(NotImplementedError):
+            stream.set_interface(1, interface_index=0x0100)
+
+        with self.assertRaises(NotImplementedError):
+            stream.set_interface(1, interface_index=0xFFFF)
+
+        with self.assertRaises(NotImplementedError):
+            stream.set_interface(2, interface_index=1)
+
+    def test_set_interface_alt_zero_preserves_ring_for_interface_one(self) -> None:
+        stream = UsbAudioStream(write_offset=456)
+        stream.ring.read_offset = 321
+        stream.ring.available = 200
+        stream.ring.reset_signal = 1
+
+        self.assertFalse(stream.set_interface(0, interface_index=1))
+        self.assertEqual(stream.write_offset, 456)
+        self.assertEqual(stream.ring.read_offset, 321)
+        self.assertEqual(stream.ring.available, 200)
+        self.assertEqual(stream.ring.reset_signal, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

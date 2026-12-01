@@ -37,18 +37,27 @@ class UsbAudioStream:
     def set_interface(self, alternate_setting: int, *, interface_index: int = 1) -> bool:
         """Apply the observed SET_INTERFACE ring reset for interface 1.
 
-        The real handler resets its producer offset, consumer offset, queued
-        byte count, and reset signal only for alternate setting 1. Other
-        alternate settings are acknowledged without changing those fields.
-        The PCM storage and short-read counter are not cleared by the observed
-        handler path.
+        The probed handler acknowledges tested interface values 0, 1, and 2.
+        It resets ring state only for interface 1 with alternate setting 1.
+        The PCM storage and short-read counter are not cleared by this handler
+        path. Other interface or alternate values remain outside the modeled
+        descriptor contract.
         """
 
         if not 0 <= alternate_setting <= 0xFFFF:
             raise ValueError("alternate_setting must fit an unsigned 16-bit field")
 
+        if not 0 <= interface_index <= 0xFFFF:
+            raise ValueError("interface_index must fit an unsigned 16-bit field")
+
+        if interface_index not in (0, 1, 2):
+            raise NotImplementedError("only descriptor interfaces 0, 1, and 2 are modeled")
+
+        if alternate_setting not in (0, 1):
+            raise NotImplementedError("only alternate settings 0 and 1 are modeled")
+
         if interface_index != 1:
-            raise NotImplementedError("only SET_INTERFACE for interface 1 is recovered")
+            return False
 
         if alternate_setting != 1:
             return False

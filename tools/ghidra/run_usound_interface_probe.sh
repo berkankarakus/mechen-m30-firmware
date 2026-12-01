@@ -45,8 +45,12 @@ for marker in \
   'USOUND CURRENT CONTROL P-CODE PASS entity=0x09 selector=0x0200 bytes=2' \
   'USOUND CURRENT CONTROL P-CODE PASS entity=0x09 selector=0x0201 bytes=2' \
   'USOUND CURRENT CONTROL P-CODE PASS entity=0x09 selector=0x0202 bytes=2' \
-  'USOUND SET_INTERFACE P-CODE PASS alt=1 reset=true' \
-  'USOUND SET_INTERFACE P-CODE PASS alt=0 reset=false'; do
+  'USOUND SET_INTERFACE P-CODE PASS interface=0 alt=1 reset=false preserved=true' \
+  'USOUND SET_INTERFACE P-CODE PASS interface=1 alt=1 reset=true preserved=false' \
+  'USOUND SET_INTERFACE P-CODE PASS interface=2 alt=1 reset=false preserved=true' \
+  'USOUND SET_INTERFACE P-CODE PASS interface=256 alt=1 reset=false preserved=true' \
+  'USOUND SET_INTERFACE P-CODE PASS interface=65535 alt=1 reset=false preserved=true' \
+  'USOUND SET_INTERFACE P-CODE PASS interface=1 alt=0 reset=false preserved=true'; do
   if ! grep -q "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
     cat "$WORK/run.log" >&2
@@ -54,4 +58,4 @@ for marker in \
   fi
 done
 
-echo "USOUND INTERFACE PROBE PASS stock-mips16=1 alt1-resets-ring=1 alt0-preserves-ring=1"
+echo "USOUND INTERFACE PROBE PASS stock-mips16=1 only-interface-1-alt-1-resets-ring=1 other-tested-interface-values-preserve-ring=1"

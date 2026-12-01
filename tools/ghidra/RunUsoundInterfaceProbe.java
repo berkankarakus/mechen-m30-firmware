@@ -286,7 +286,7 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
     private void runCase(
         byte[] dataSegment,
         int alternateSetting,
-        boolean expectReset
+        int interfaceIndex
     ) throws Exception {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
 
@@ -317,7 +317,7 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
             byte[] setupPacket = {
                 0x01, 0x0b,
                 (byte)alternateSetting, 0x00,
-                0x01, 0x00,
+                (byte)interfaceIndex, (byte)(interfaceIndex >>> 8),
                 0x00, 0x00
             };
             emulator.writeMemory(address(SETUP), setupPacket);
@@ -347,35 +347,40 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
             }
 
             require(steps < 100000, "EP0 handler did not return");
-            require((byteAt(emulator, ACK_REGISTER) & 0x02) != 0,
-                "SET_INTERFACE did not acknowledge the request");
+            boolean acknowledged = (byteAt(emulator, ACK_REGISTER) & 0x02) != 0;
+            require(acknowledged,
+                String.format("SET_INTERFACE did not acknowledge interface %d alt %d",
+                    interfaceIndex, alternateSetting));
+
+            boolean reset = true;
+            boolean preserved = true;
 
             for (int index = 0; index < RING_POINTERS.length; index++) {
                 long value = index < 3
                     ? wordAt(emulator, RING_POINTERS[index])
                     : byteAt(emulator, RING_POINTERS[index]);
-                if (expectReset) {
-                    require(value == 0,
-                        String.format("ring pointer %d was not cleared", index));
-                }
-                else {
-                    byte[] expected = Arrays.copyOf(new byte[] {
-                        (byte)(0x41 + index), (byte)(0x51 + index),
-                        (byte)(0x61 + index), (byte)(0x71 + index)
-                    }, RING_POINTER_WIDTHS[index]);
-                    byte[] actual = emulator.readMemory(
-                        address(RING_POINTERS[index]),
-                        RING_POINTER_WIDTHS[index]
-                    );
-                    require(Arrays.equals(actual, expected),
-                        String.format("ring pointer %d changed for alternate %d", index, alternateSetting));
-                }
+                byte[] expected = Arrays.copyOf(new byte[] {
+                    (byte)(0x41 + index), (byte)(0x51 + index),
+                    (byte)(0x61 + index), (byte)(0x71 + index)
+                }, RING_POINTER_WIDTHS[index]);
+                byte[] actual = emulator.readMemory(
+                    address(RING_POINTERS[index]),
+                    RING_POINTER_WIDTHS[index]
+                );
+                reset &= value == 0;
+                preserved &= Arrays.equals(actual, expected);
             }
 
+            require(reset || preserved,
+                String.format("ring fields were partially changed for interface %d alt %d",
+                    interfaceIndex, alternateSetting));
+
             println(String.format(
-                "USOUND SET_INTERFACE P-CODE PASS alt=%d reset=%s steps=%d ack=1",
+                "USOUND SET_INTERFACE P-CODE PASS interface=%d alt=%d reset=%s preserved=%s steps=%d ack=1",
+                interfaceIndex,
                 alternateSetting,
-                expectReset,
+                reset,
+                preserved,
                 steps
             ));
         }
@@ -448,7 +453,13 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
             new byte[] {0x78, 0x56});
         runCurrentControlCase(dataSegment, 0x09, 0x0202, 0x1e4,
             new byte[] {(byte)0xbc, (byte)0x9a});
-        runCase(dataSegment, 1, true);
-        runCase(dataSegment, 0, false);
+        runCase(dataSegment, 1, 0);
+        runCase(dataSegment, 1, 1);
+        runCase(dataSegment, 1, 2);
+        runCase(dataSegment, 1, 0x0100);
+        runCase(dataSegment, 1, 0xffff);
+        runCase(dataSegment, 0, 0);
+        runCase(dataSegment, 0, 1);
+        runCase(dataSegment, 0, 2);
     }
 }

@@ -345,7 +345,10 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   to `0x9fc33c00`, while GET_CUR frequency always returns the descriptor bytes
   at `0x9fc33ca3`, even after SET_CUR stores another requested rate.
   `SET_INTERFACE` resets the ring only for `bRequest=0x0b`, `wValue=1`, and
-  `wIndex=1`; other alternate values are ACKed without resetting it. The run also exercises mute/volume
+  `wIndex=1`. A tracked matrix later varied `wIndex` across 0, 1, 2, `0x0100`,
+  and `0xffff`: all were ACKed, but only index 1 with alternate setting 1
+  cleared the ring fields. Alternate setting 0 was ACKed and preserved the
+  fields for indices 0, 1, and 2. The run also exercises mute/volume
   GET/SET, HID idle, descriptor lookup, IN packet chunking, and the observed
   ACK/stall register writes. MMIO status transitions and real USB timing were
   not modeled, so these are software-handler results, not a device USB test.
@@ -396,11 +399,14 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `bash tools/emu/run_qemu_usound_rate_state_probe.sh <hash-matching-usound.drv>`.
 - `tools/ghidra/run_usound_interface_probe.sh` now replays the real
   `SET_INTERFACE` handler from the hash-locked `usound.drv` in Ghidra p-code.
-  With synthetic MMIO, alternate setting 1 clears the producer/consumer
-  offsets, queued-byte count, and reset signal; alternate setting 0 is ACKed
-  while those state fields retain their sentinels. This is a narrow
-  reproducible part of the broader scratchpad EP0 run, not a USB-controller
-  or hardware timing model.
+  With synthetic MMIO, the probe tests `wIndex` 0, 1, 2, `0x0100`, and
+  `0xffff` at alternate setting 1, plus alternate setting 0 for indices 0–2.
+  Every tested request is ACKed; only `(wIndex=1,wValue=1)` clears the
+  producer/consumer offsets, queued-byte count, and reset signal. The other
+  tested combinations preserve their sentinels. The host model supports only
+  descriptor interfaces 0–2 and alternate settings 0–1; out-of-contract
+  values remain fail-closed. This is a narrow reproducible part of the broader
+  scratchpad EP0 run, not a USB-controller or hardware timing model.
 - The same hash-locked p-code probe also runs Feature Unit `GET_MIN`, `GET_MAX`,
   and `GET_RES` (`bRequest` `0x82`, `0x83`, and `0x84`). It checks the returned
   two-byte values `0xe3a0`, `0xfff0`, and `0x0030`, the two-byte transfer length,
@@ -425,8 +431,10 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   result into the host stream model. It resets the corresponding offsets,
   available-byte count, and reset signal for alternate setting 1, while
   preserving PCM storage and the short-read counter. Other alternate settings
-  for interface 1 leave the stream state unchanged; other interfaces remain
-  unmodeled.
+  for interface 1 and alternate setting 1 on interfaces 0/2 leave the stream
+  state unchanged. The API rejects interface IDs outside the three descriptor
+  interfaces and alternate settings outside 0/1 because those descriptor
+  cases are not modeled.
 - `tools/sim/usb_audio.py::patch_usound_descriptors()` now models the verified
   descriptor writes. Its hash-checked reproduction command is
   `python3 tools/emu/usound_descriptor_patch_probe.py
