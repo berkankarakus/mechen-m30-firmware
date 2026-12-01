@@ -97,17 +97,19 @@ is exactly 1:
 | `+0xc` | Three dynamic-range/limiter records beginning at `+0x9e`, with constants 50 and 500 written by the routine. |
 | `+0xd` | Output-gain fields `+0xba/+0xbc/+0xbe`; the builder correlates their source with config item `0xa6`. |
 
-The file-backed `+8` branch was exercised by
-`tools/ghidra/run_auddev_speaker_comp_probe.sh` with the real MIPS16 routine.
-For `+0x93=0` and a synthetic record count of 2, it passes the far pointer
-`0x2c149958` (the `spk_comp.dat` name in this bank), requests an open with
-operation `0x0d`, performs two 8-byte reads with `0x11`, closes with `0x0e`,
-then copies the 16 EQ bands. The VFS responses and memcpy are synthetic; the
-probe does not establish that the file exists or identify the file's contents.
-The decompile's open/read failure branches call the debug output path and do
-not return, so a failed real open/read appears to leave this routine in a
-permanent loop. Factory initialization leaves `+8=0`; who could enable it on
-a persisted device remains unknown.
+Both `+8` source branches were exercised by
+`tools/ghidra/run_auddev_speaker_comp_probe.sh` with the real MIPS16 routine
+and a synthetic record count of 2. For `+0x93=0`, it passes far pointer
+`0x2c149958` (the `spk_comp.dat` name in this bank), requests open (`0x0d`),
+two 8-byte reads (`0x11`), and close (`0x0e`). For `+0x93=1`, it issues two
+kernel calls with op `0x12`, reading from `0x001f0000` and `0x001f0008` into
+the same two buffers. Each path then copies the 16 EQ bands. File contents,
+VM-read behavior, VFS behavior, and memcpy are synthetic; the probe does not
+establish that the file exists or what either source contains. The decompile's
+file open/read failure branches call the debug output path and do not return,
+so a failed real file operation appears to leave this routine in a permanent
+loop. Factory initialization leaves `+8=0`; who could enable it on a persisted
+device remains unknown.
 
 The decompile also shows a final rate guard: when the stored rate is above
 48 kHz, it clears consumer-state fields at byte offsets `+0x40`, `+0x3a`, and
