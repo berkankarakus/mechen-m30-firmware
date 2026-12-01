@@ -158,6 +158,26 @@ class M30PreviewSessionTests(unittest.TestCase):
         self.assertNotIn("kernel_event", calls[4])
         json.dumps(session.trace())
 
+    def test_copy_registry_event_exposes_unapplied_memory_request(self) -> None:
+        session = self.make_session()
+        session.callback = UsoundCallbackBoundary(kernel_image=load_kernel())
+        session.observe_callback(0x0F, (0x23, 0x10001000, 4, 0x43))
+
+        event = session.trace()["callback"]["calls"][0]["kernel_event"]
+
+        self.assertEqual(event["label"], "synthetic=copy-registry-create-copy-request")
+        self.assertEqual(event["result"], "0x10001004")
+        self.assertEqual(
+            event["copy_request"],
+            {
+                "source": "0x10001000",
+                "destination": "0x10001004",
+                "length": "0x00000004",
+                "bytes_applied": False,
+            },
+        )
+        json.dumps(session.trace())
+
     def test_session_traces_rom_response_and_caller_observed_task_record(self) -> None:
         session = self.make_session()
         session.callback = UsoundCallbackBoundary(kernel_image=load_kernel())

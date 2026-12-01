@@ -14,11 +14,15 @@ from kernel_ops import (
     KIND_RESIDENT,
     KIND_ROM,
     OP_DEBUG_PRINT,
+    OP_COPY_REGISTRY_CREATE,
+    OP_COPY_REGISTRY_DELETE,
     OP_SHM_ATTACH,
     OP_SHM_CREATE,
     OP_SHM_DELETE,
     OP_TASK_CREATE,
     KernelOpEntry,
+    KernelCopyRegistry,
+    KernelCopyRequest,
     KernelShmRegistry,
     parse_kernel_op_table,
 )
@@ -96,6 +100,7 @@ class KernelOpEvent:
     task_record: KernelTaskRecord | None = None
     task_id: int | None = None
     task_flags: int | None = None
+    copy_request: KernelCopyRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,7 @@ class FirmwareBreak0Boundary:
     calls: list[Break0Call] = field(default_factory=list)
     kernel_image: bytes | None = None
     kernel_registry: KernelShmRegistry = field(default_factory=KernelShmRegistry)
+    kernel_copy_registry: KernelCopyRegistry = field(default_factory=KernelCopyRegistry)
     kernel_entries: tuple[KernelOpEntry, ...] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
@@ -176,8 +182,21 @@ class FirmwareBreak0Boundary:
         decoded_task = None
         task_id = None
         task_flags = None
+        copy_request = None
 
-        if entry.index == OP_SHM_CREATE:
+        if entry.index == OP_COPY_REGISTRY_CREATE:
+            copy_request = self.kernel_copy_registry.create(args[0], args[1], args[2])
+
+            if copy_request is None:
+                label = "unresolved=copy-registry-full"
+            else:
+                result = copy_request.destination_pointer
+                label = "synthetic=copy-registry-create-copy-request"
+        elif entry.index == OP_COPY_REGISTRY_DELETE:
+            self.kernel_copy_registry.delete(args[0])
+            result = 0
+            label = "synthetic=copy-registry-delete"
+        elif entry.index == OP_SHM_CREATE:
             result = self.kernel_registry.create(args[0], args[1], args[2])
             label = "synthetic=shm-create"
         elif entry.index == OP_SHM_DELETE:
@@ -221,6 +240,7 @@ class FirmwareBreak0Boundary:
             task_record=decoded_task,
             task_id=task_id,
             task_flags=task_flags,
+            copy_request=copy_request,
         )
 
     @property

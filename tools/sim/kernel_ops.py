@@ -1,5 +1,5 @@
-"""Host model of the ``kernel.drv`` slot-0x0f operation table and its shared-
-memory registry (operations 0x47, 0x48 and 0x49).
+"""Host model of the ``kernel.drv`` slot-0x0f operation table and verified
+copy/shared-memory registries (operations 0x43, 0x44, 0x47, 0x48 and 0x49).
 
 Provenance (static analysis plus Ghidra p-code, 2026-11-27):
 
@@ -34,6 +34,8 @@ KERNEL_DRV_SHA256 = "58f9d0c62bdbdab7cfeee1c5e65bbe8b88ee962f8eecd3dd0515d1a1056
 KERNEL_OP_TABLE_FILE_OFFSET = 0x200
 KERNEL_OP_TABLE_ENTRIES = 77
 
+OP_COPY_REGISTRY_CREATE = 0x43
+OP_COPY_REGISTRY_DELETE = 0x44
 OP_SHM_CREATE = 0x47
 OP_SHM_DELETE = 0x48
 OP_SHM_ATTACH = 0x49
@@ -183,3 +185,78 @@ class KernelShmRegistry:
     def _check_u32(value: int, name: str) -> None:
         if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
             raise ValueError(f"{name} must be an unsigned 32-bit integer")
+
+
+@dataclass(frozen=True)
+class KernelCopyRegistrySlot:
+    record_id: int
+    stored_length: int
+    source_pointer: int
+
+
+@dataclass(frozen=True)
+class KernelCopyRequest:
+    source_pointer: int
+    destination_pointer: int
+    length: int
+
+
+class KernelCopyRegistry:
+    """Four-slot copy-request registry behind bank-A6 operations 0x43/0x44.
+
+    Operation 0x43 stores the id, a fixed marker, a u16 length and source
+    pointer, then requests a copy from the pointer to pointer+length. This
+    model records the request but does not access memory. The MIPS16 code was
+    p-code tested for one registration/copy/delete cycle with synthetic IRQ
+    and memcpy services; dispatcher binding remains an inference.
+    """
+
+    SLOTS = 4
+    FREE = 0xFF
+
+    def __init__(self) -> None:
+        self._slots: list[KernelCopyRegistrySlot | None] = [None] * self.SLOTS
+
+    def create(
+        self,
+        record_id: int,
+        source_pointer: int,
+        length: int
+    ) -> KernelCopyRequest | None:
+        self._check_id(record_id)
+        KernelShmRegistry._check_u32(source_pointer, "source_pointer")
+        KernelShmRegistry._check_u32(length, "length")
+
+        for index, slot in enumerate(self._slots):
+            if slot is None:
+                self._slots[index] = KernelCopyRegistrySlot(
+                    record_id=record_id,
+                    stored_length=length & 0xFFFF,
+                    source_pointer=source_pointer,
+                )
+                destination_pointer = (source_pointer + length) & 0xFFFFFFFF
+                return KernelCopyRequest(
+                    source_pointer=source_pointer,
+                    destination_pointer=destination_pointer,
+                    length=length,
+                )
+
+        return None
+
+    def delete(self, record_id: int) -> bool:
+        self._check_id(record_id)
+
+        for index, slot in enumerate(self._slots):
+            if slot is not None and slot.record_id == record_id:
+                self._slots[index] = None
+                return True
+
+        return False
+
+    def slots(self) -> tuple[KernelCopyRegistrySlot | None, ...]:
+        return tuple(self._slots)
+
+    @classmethod
+    def _check_id(cls, record_id: int) -> None:
+        if type(record_id) is not int or not 0 <= record_id < cls.FREE:
+            raise ValueError("copy registry id must be 0..0xfe")

@@ -17,6 +17,7 @@ from kernel_ops import (
     OP_SHM_DELETE,
     OP_TASK_CREATE,
     PD196_KERNEL_CMD_NAMES,
+    KernelCopyRegistry,
     KernelShmRegistry,
     parse_kernel_op_table,
 )
@@ -124,6 +125,38 @@ class KernelShmRegistryTests(unittest.TestCase):
         registry = KernelShmRegistry()
         with self.assertRaises(ValueError):
             registry.create(0xFF, 0x10001000, 0xF0)
+
+
+class KernelCopyRegistryTests(unittest.TestCase):
+    def test_create_records_copy_request_and_delete_releases_the_slot(self):
+        registry = KernelCopyRegistry()
+
+        request = registry.create(0x23, 0x10001000, 4)
+
+        self.assertEqual(
+            (request.source_pointer, request.destination_pointer, request.length),
+            (0x10001000, 0x10001004, 4),
+        )
+        self.assertEqual(registry.slots()[0].record_id, 0x23)
+        self.assertEqual(registry.slots()[0].stored_length, 4)
+        self.assertEqual(registry.slots()[0].source_pointer, 0x10001000)
+        self.assertTrue(registry.delete(0x23))
+        self.assertIsNone(registry.slots()[0])
+        self.assertFalse(registry.delete(0x23))
+
+    def test_create_uses_the_first_free_slot(self):
+        registry = KernelCopyRegistry()
+        registry.create(1, 0x1000, 2)
+        registry.create(2, 0x2000, 3)
+
+        registry.delete(1)
+        request = registry.create(3, 0x3000, 4)
+
+        self.assertEqual(request.destination_pointer, 0x3004)
+        self.assertEqual(
+            tuple(slot.record_id if slot is not None else None for slot in registry.slots()),
+            (3, 2, None, None),
+        )
 
 
 if __name__ == "__main__":

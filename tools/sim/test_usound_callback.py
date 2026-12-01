@@ -5,6 +5,8 @@ from kernel_ops import (
     KIND_BANK,
     KIND_RESIDENT,
     KIND_ROM,
+    OP_COPY_REGISTRY_CREATE,
+    OP_COPY_REGISTRY_DELETE,
     OP_DEBUG_PRINT,
     OP_SHM_ATTACH,
     OP_SHM_CREATE,
@@ -23,6 +25,38 @@ from usound_callback import (
 
 
 class UsoundCallbackBoundaryTests(unittest.TestCase):
+    def test_verified_kernel_copy_registry_records_requests_without_memory_effects(self) -> None:
+        boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
+
+        create = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x23, 0x10001000, 4, OP_COPY_REGISTRY_CREATE),
+        )
+        delete = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x23, 0, 0, OP_COPY_REGISTRY_DELETE),
+        )
+
+        self.assertEqual(create.kernel_event.label,
+            "synthetic=copy-registry-create-copy-request")
+        self.assertEqual(create.kernel_event.result, 0x10001004)
+        self.assertEqual(
+            (
+                create.kernel_event.copy_request.source_pointer,
+                create.kernel_event.copy_request.destination_pointer,
+                create.kernel_event.copy_request.length,
+            ),
+            (0x10001000, 0x10001004, 4),
+        )
+        self.assertEqual(delete.kernel_event.label, "synthetic=copy-registry-delete")
+        self.assertEqual(delete.kernel_event.result, 0)
+        self.assertEqual(boundary.kernel_copy_registry.slots(), (None,) * 4)
+        self.assertTrue(all(call.kernel_event.label.startswith("synthetic=")
+            for call in boundary.calls))
+
+        with self.assertRaises(NotImplementedError):
+            boundary.service_effect(create)
+
     def test_verified_kernel_image_routes_shared_memory_calls(self) -> None:
         boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
 

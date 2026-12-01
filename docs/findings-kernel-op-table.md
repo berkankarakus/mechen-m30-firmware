@@ -151,6 +151,14 @@ copy. A `FindA3Ops.java` scan of all 16 community `.ap`/`.al` members found no
 direct `li a3,0x43` or `li a3,0x44` call sites. This negative result does not
 exclude computed operation values or code outside that corpus.
 
+The host `FirmwareBreak0Boundary` now models the separate four-slot registry
+for a verified normal op-`0x43` registration and op-`0x44` deletion. It emits
+the source, destination (`source + length`) and length as a copy-request event;
+it does not copy bytes because the break boundary has no modeled memory map.
+The full-registry failure path remains unresolved in the host model. As with
+the other kernel events, this does not establish the ROM dispatcher binding or
+execute a fixed-ROM service.
+
 ## Operation 0x42: scaled timer interval
 
 The hash-pinned `kernel.drv` resident function `FUN_bfc08224` calls ROM

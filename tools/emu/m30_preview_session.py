@@ -250,6 +250,15 @@ class M30PreviewSession:
                         "raw_args": call_trace["args"],
                     }
 
+                if kernel_event.copy_request is not None:
+                    request = kernel_event.copy_request
+                    event_trace["copy_request"] = {
+                        "source": f"0x{request.source_pointer:08x}",
+                        "destination": f"0x{request.destination_pointer:08x}",
+                        "length": f"0x{request.length:08x}",
+                        "bytes_applied": False,
+                    }
+
                 if kernel_event.result is not None:
                     event_trace["result"] = f"0x{kernel_event.result:08x}"
 
