@@ -97,6 +97,18 @@ is exactly 1:
 | `+0xc` | Three dynamic-range/limiter records beginning at `+0x9e`, with constants 50 and 500 written by the routine. |
 | `+0xd` | Output-gain fields `+0xba/+0xbc/+0xbe`; the builder correlates their source with config item `0xa6`. |
 
+The file-backed `+8` branch was exercised by
+`tools/ghidra/run_auddev_speaker_comp_probe.sh` with the real MIPS16 routine.
+For `+0x93=0` and a synthetic record count of 2, it passes the far pointer
+`0x2c149958` (the `spk_comp.dat` name in this bank), requests an open with
+operation `0x0d`, performs two 8-byte reads with `0x11`, closes with `0x0e`,
+then copies the 16 EQ bands. The VFS responses and memcpy are synthetic; the
+probe does not establish that the file exists or identify the file's contents.
+The decompile's open/read failure branches call the debug output path and do
+not return, so a failed real open/read appears to leave this routine in a
+permanent loop. Factory initialization leaves `+8=0`; who could enable it on
+a persisted device remains unknown.
+
 The decompile also shows a final rate guard: when the stored rate is above
 48 kHz, it clears consumer-state fields at byte offsets `+0x40`, `+0x3a`, and
 `+0x28`. This is code-level evidence of state clearing, not proof that every
@@ -106,6 +118,17 @@ also sets `+0xd` when the selector is nonzero. Consequently, Off and a
 zero-valued Custom curve need not produce identical input structures: the
 output-gain group is enabled for Custom and disabled for Off. Its audible
 effect and physical units remain unknown.
+
+The `cfg+0x28 != 0` path was executed with real MIPS16 instructions by
+`tools/ghidra/run_auddev_service31_effect_probe.sh`. It calls the resident
+delay stub with `(2, 0, 0, 0x31)` once, then checks `cfg+0x28` again. With the
+synthetic service leaving that flag set, the routine returns `-1` before
+copying EQ bands or changing the seeded `+0x3a` flag. The service return value
+does not affect this result: tested returns `0`, `1`, and `-1` all behaved the
+same. When the synthetic service clears the flag, the routine proceeds, copies
+16 bands, and returns 0. This establishes the caller's one-shot retry gate;
+the service timing and any real concurrent flag-clearing operation remain
+unknown.
 
 The DRC gate is `dae_cfg+0x0c`: Ghidra renders its source as `param_2 + 3`,
 where `param_2` is an `int *`, so the expression means byte offset `0x0c`.
