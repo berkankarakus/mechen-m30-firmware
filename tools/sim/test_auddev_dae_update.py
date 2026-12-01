@@ -70,9 +70,47 @@ class UnmodeledPathTests(unittest.TestCase):
 
     def test_band_adjustments_are_refused(self):
         structure = bytearray(rock_structure(0))
-        structure[0xC2] = 1
+        structure[0xCC] = 1
         with self.assertRaises(NotImplementedError):
             apply_dae_update(AudDevDaeState(), bytes(structure), 44100)
+
+    def test_mode_two_correction_adds_or_subtracts_frequency(self):
+        for direction, expected_frequency in ((-1, 85), (1, 75)):
+            with self.subTest(direction=direction):
+                structure = bytearray(rock_structure(0))
+                structure[0x16:0x18] = (2).to_bytes(2, "little")
+                structure[0xC0:0xC2] = (5).to_bytes(2, "little", signed=True)
+                structure[0xC2:0xC4] = direction.to_bytes(2, "little", signed=True)
+
+                result = apply_dae_update(
+                    AudDevDaeState(),
+                    bytes(structure),
+                    44100,
+                )
+
+                frequency = int.from_bytes(result.bands[0:2], "little")
+                gain = int.from_bytes(result.bands[4:6], "little", signed=True)
+                self.assertEqual(frequency, expected_frequency)
+                self.assertEqual(gain, 50)
+
+    def test_mode_one_frequency_range_adjustments_match_probe(self):
+        structure = bytearray(rock_structure(0))
+        structure[0xC4:0xC6] = (1000).to_bytes(2, "little")
+        structure[0xC6:0xC8] = (25).to_bytes(2, "little", signed=True)
+        structure[0xC8:0xCA] = (8000).to_bytes(2, "little")
+        structure[0xCA:0xCC] = (-15).to_bytes(2, "little", signed=True)
+
+        result = apply_dae_update(
+            AudDevDaeState(),
+            bytes(structure),
+            44100,
+        )
+
+        gains = [
+            int.from_bytes(result.bands[offset + 4 : offset + 6], "little", signed=True)
+            for offset in range(0, 7 * 8, 8)
+        ]
+        self.assertEqual(gains, [75, 55, 25, 15, 0, 25, 35])
 
     def test_rejects_bad_input_sizes(self):
         with self.assertRaises(ValueError):

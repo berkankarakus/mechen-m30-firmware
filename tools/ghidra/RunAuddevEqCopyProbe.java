@@ -101,22 +101,33 @@ public class RunAuddevEqCopyProbe extends GhidraScript {
     private byte[] expectedBand(byte[] source, byte[] structure, String expectation) {
         byte[] expected = Arrays.copyOf(source, source.length);
         int frequency = u16(source, 0);
-        int mode = source[6] & 0xff;
-        int delta = 0;
-        if ("decoded-adjustments".equals(expectation) && mode == 1) {
-            int lowThreshold = u16(structure, 0xc4) & 0x7fff;
-            int highThreshold = u16(structure, 0xc8) & 0x7fff;
-            if (frequency <= lowThreshold) delta += s16(structure, 0xc6);
-            if (highThreshold <= frequency) delta += s16(structure, 0xca);
-            for (int index = 0; index < 3; index++) {
-                int adjustmentOffset = 0xc2 + index * 4;
-                int exactFrequencyOffset = 0xcc + index * 4;
-                if (s16(structure, adjustmentOffset) != 0
-                        && frequency == u16(structure, exactFrequencyOffset))
-                    delta += s16(structure, adjustmentOffset);
+        int mode = u16(source, 6);
+        int frequencyDelta = 0;
+        int gainDelta = 0;
+        if ("decoded-adjustments".equals(expectation)) {
+            if (mode == 2 && s16(structure, 0xc2) != 0) {
+                int magnitude = s16(structure, 0xc0);
+                frequencyDelta += s16(structure, 0xc2) < 1 ? magnitude : -magnitude;
+            }
+
+            if (mode == 1) {
+                int lowThreshold = u16(structure, 0xc4) & 0x7fff;
+                int highThreshold = u16(structure, 0xc8) & 0x7fff;
+                if (frequency <= lowThreshold) gainDelta += s16(structure, 0xc6);
+                if (highThreshold <= frequency) gainDelta += s16(structure, 0xca);
+                for (int index = 0; index < 3; index++) {
+                    int adjustmentOffset = 0xc2 + index * 4;
+                    int exactFrequencyOffset = 0xcc + index * 4;
+                    if (s16(structure, adjustmentOffset) != 0
+                            && frequency == u16(structure, exactFrequencyOffset))
+                        gainDelta += s16(structure, adjustmentOffset);
+                }
             }
         }
-        int gain = (short)(s16(source, 4) + delta);
+        int adjustedFrequency = (short)(frequency + frequencyDelta);
+        int gain = (short)(s16(source, 4) + gainDelta);
+        expected[0] = (byte)adjustedFrequency;
+        expected[1] = (byte)(adjustedFrequency >>> 8);
         expected[4] = (byte)gain;
         expected[5] = (byte)(gain >>> 8);
         return expected;

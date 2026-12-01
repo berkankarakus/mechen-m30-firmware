@@ -165,6 +165,14 @@ record layout and adjustment arithmetic for these inputs; it does not prove
 ROM dispatch, the actual service implementation, runtime tail values, DSP
 consumption, or audible difference.
 
+The same runner now adds two synthetic mode-2 cases with band 0 at 80 Hz,
+`+0xc0=5`, and `+0xc2=-1/+1`. Real MIPS16 execution changes the frequency to
+85/75 Hz respectively while leaving its gain unchanged. The host model applies
+this mode-2 frequency shift and the measured mode-1 range gain adjustments;
+exact-frequency selectors remain fail-closed. The copy service is still a
+synthetic `memcpy` candidate, and the firmware's runtime correction values are
+not established.
+
 The banked code also references `spk_comp.dat`, a speaker-compensation filter
 asset. Its relation to EQ gain processing and the downstream coefficient or
 DSP path remains unknown. `drv_dac.drv` register writes and the fixed-ROM

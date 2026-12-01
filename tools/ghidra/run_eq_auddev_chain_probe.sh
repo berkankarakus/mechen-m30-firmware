@@ -60,6 +60,28 @@ for preset in off hip-hop custom-default custom-candidate; do
 done
 
 python3 - "$OUT/structures" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+for direction in (-1, 1):
+    structure = bytearray((root / "off.bin").read_bytes())
+    structure[0x16:0x18] = (2).to_bytes(2, "little")
+    structure[0x14:0x16] = (30).to_bytes(2, "little", signed=True)
+    structure[0xC0:0xD8] = bytes(0x18)
+    structure[0xC0:0xC2] = (5).to_bytes(2, "little", signed=True)
+    structure[0xC2:0xC4] = direction.to_bytes(2, "little", signed=True)
+    (root / f"mode-two-correction-{direction}.bin").write_bytes(structure)
+PY
+
+for direction in -1 1; do
+  bash "$ROOT/tools/ghidra/run_auddev_eq_copy_probe.sh" \
+    "$AUDDEV" "$OUT/structures/mode-two-correction-$direction.bin" decoded-adjustments \
+    >"$OUT/mode-two-correction-$direction.log"
+  grep 'AUDDEV EQ COPY P-CODE PASS' "$OUT/mode-two-correction-$direction.log"
+done
+
+python3 - "$OUT/structures" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import sys

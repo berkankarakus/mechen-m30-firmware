@@ -14,15 +14,16 @@ function at window ``0x9400``.  The values below were measured by
   the rate branch (``0x962e``) when the rate is above 48000;
 * ``cfg+0x28`` becomes 1 at or below 48000 Hz and is cleared above it.
 
-Only the bounded case measured by the probes is modeled: neutral adjustment
-words ``dae+0xc2..+0xcb``, no speaker-compensation file (``dae+8 != 1``), and
-``cfg+0x28 == 0`` on entry.  The other paths call ROM services or adjust band
-gains; this module raises instead of guessing for them.  It describes aud_dev's
-internal bytes only, not DSP output.
+The modeled adjustment cases are the p-code-probed mode-1 frequency ranges and
+the mode-2 ``+0xc2`` correction. Exact-frequency adjustment selectors at
+``+0xcc..+0xd7`` remain unmodeled. Speaker-compensation and busy paths also
+raise instead of guessing. This describes aud_dev's internal bytes only, not
+DSP output.
 """
 
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 
 from dsp_model import DAE_CONFIG_BYTES, DAE_EQ_MAX_SAMPLE_RATE_HZ
@@ -64,15 +65,13 @@ def apply_dae_update(
     if dae_configuration[0x08] == 1:
         raise NotImplementedError("the speaker-compensation path reads a file")
 
-    if any(dae_configuration[0xC2:0xCC]):
-        raise NotImplementedError("band gain adjustments are not modeled")
-
     eq_flag = state.eq_flag_3a
     bands = state.bands
     if dae_configuration[0x07] == 1:
         bands = bytes(
             dae_configuration[BAND_SOURCE_OFFSET : BAND_SOURCE_OFFSET + BAND_BYTES]
         )
+        bands = _apply_measured_band_adjustments(bands, dae_configuration)
         if eq_flag == 0 and sample_rate_hz <= DAE_EQ_MAX_SAMPLE_RATE_HZ:
             eq_flag = 1
     else:
@@ -87,3 +86,47 @@ def apply_dae_update(
         busy = 1
 
     return AudDevDaeState(eq_flag, busy, drc_flag, bands)
+
+
+def _apply_measured_band_adjustments(
+    bands: bytes,
+    dae_configuration: bytes,
+) -> bytes:
+    if any(dae_configuration[0xCC:0xD8]):
+        raise NotImplementedError("exact-frequency band adjustments are not modeled")
+
+    adjusted_bands = bytearray(bands)
+    for band_index in range(BAND_BYTES // 8):
+        band_offset = band_index * 8
+        frequency = struct.unpack_from("<H", adjusted_bands, band_offset)[0]
+        mode = struct.unpack_from("<H", adjusted_bands, band_offset + 6)[0]
+        gain = struct.unpack_from("<h", adjusted_bands, band_offset + 4)[0]
+        frequency_adjustment = 0
+        gain_adjustment = 0
+
+        if mode == 2:
+            direction = struct.unpack_from("<h", dae_configuration, 0xC2)[0]
+            if direction != 0:
+                magnitude = struct.unpack_from("<h", dae_configuration, 0xC0)[0]
+                if direction < 1:
+                    frequency_adjustment += magnitude
+                else:
+                    frequency_adjustment -= magnitude
+
+        if mode == 1:
+            low_threshold = struct.unpack_from("<H", dae_configuration, 0xC4)[0] & 0x7FFF
+            low_adjustment = struct.unpack_from("<h", dae_configuration, 0xC6)[0]
+            if frequency <= low_threshold:
+                gain_adjustment += low_adjustment
+
+            high_threshold = struct.unpack_from("<H", dae_configuration, 0xC8)[0] & 0x7FFF
+            high_adjustment = struct.unpack_from("<h", dae_configuration, 0xCA)[0]
+            if high_threshold <= frequency:
+                gain_adjustment += high_adjustment
+
+        adjusted_frequency = (frequency + frequency_adjustment) & 0xFFFF
+        adjusted_gain = (gain + gain_adjustment) & 0xFFFF
+        struct.pack_into("<H", adjusted_bands, band_offset, adjusted_frequency)
+        struct.pack_into("<H", adjusted_bands, band_offset + 4, adjusted_gain)
+
+    return bytes(adjusted_bands)
