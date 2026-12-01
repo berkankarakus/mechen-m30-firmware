@@ -22,6 +22,21 @@ the caller/resource path or from another image component.
 - The browser callback provides a 50-byte destination slot and requests 25
   UTF-16 units from the filesystem helper. Whether that helper truncates or
   transforms long names is unknown.
+- Slot overrun (VERIFIED in MIPS16 p-code, synthetic buffer): the routine's
+  appended gap is six bytes (`20 00 20 00 00 00`) written at the terminator.
+  `tools/ghidra/run_drvui_name_prep_overrun_probe.sh` runs the real function on
+  a text buffer made of eight contiguous 50-byte slots (the browser's row page
+  layout, see below) with the terminator at byte 20, 40, 44, 46 and 48. With
+  the terminator at byte 44 or earlier all six bytes stay inside the slot. With
+  the terminator at byte 46 the last two gap bytes overwrite the first unit of
+  the following slot (a visible `N` becomes `00 00`); at byte 48 (a 24-unit
+  name plus terminator) the following slot's first two units become `20 00 00
+  00`. So a name of 23 or more UTF-16 units damages the start of the next row's
+  slot whenever this preparation runs on it. Only the text buffer, parameter
+  block, state structure and the copy stub are synthetic; whether the real
+  provider ever returns a 23-24 unit name, and whether a later refresh rewrites
+  the neighbor before it is painted, is UNKNOWN. This is a candidate for the
+  unexplained row artifact, not an established cause.
 
 The host contract for this preparation step is `prepare_marquee_utf16()` in
 `tools/sim/listbox.py`. Its tests preserve the byte-level boundary, leading
