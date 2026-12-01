@@ -320,11 +320,10 @@ separate `run_mmm_mp_dsp_start_probe.sh` probe.
 
 Not established (INFERENCE overall): that no other code rewrites the flash
 blocks between `config.ap`'s save and MEngine's read, that the ROM
-`VM_READ`/`VM_WRITE` round-trip preserves the image, the identity of
-`FUN_60191080(1, 3, ptr)` in `_play` (target outside the mapped banks), and the
-semantic name of the `0x9fc1a1c8` byte. Its writer and one consumer path are now
-identified below. Device observation is still needed for the runtime value and
-any DSP/audio effect.
+`VM_READ`/`VM_WRITE` round-trip preserves the image, whether the resident
+message service used for `0x303` is synchronous, and the semantic name and
+runtime value of byte `0x9fc1a1c8`. Device observation is still needed for the
+runtime value and any DSP/audio effect.
 
 ## Music-app state byte and manager message `0x204`
 
@@ -373,6 +372,41 @@ name the state or claim queue delivery. Its tests are in
 `0x304` is a separate MEngine state-update message, dynamically covered in
 [`findings-asrc-drain.md`](findings-asrc-drain.md#dynamic-0x304-producer-payload);
 its payload must not be conflated with this `0x204` handoff.
+
+## MEngine message `0x331` and `0x303` delivery limits
+
+Input: community `mengine.ap` SHA-256
+`b569605e9f66ef94023cf82d665ae119f6bbb7ed0c9d8f5e6c5be867ce91be49`.
+
+- **VERIFIED, static M30 code:** `FUN_60090d64` dispatches message `0x331`
+  through the pointer at `0x60091018`, whose value is `0x601d0d25` (the
+  MIPS16-tagged entry for `FUN_601d0d24`). That handler reads the state base
+  from pointer cell `0x9fc15ec8`, writes the first payload byte from
+  `message + 4` to `state + 2`, calls the callback with `(message, 1)`, and
+  returns `0x8013`.
+- **VERIFIED, MIPS16 p-code with synthetic inputs:**
+  `tools/ghidra/run_mengine_331_dispatch_probe.sh` runs the real dispatcher and
+  handler. With pointer cell `0x9fc15ec8` seeded to `0x9fc15cb0`, payload
+  `0x7b` is written to `0x9fc15cb2`; adjacent bytes remain unchanged and the
+  callback receives `(message, 1)`. The pointer-cell contents and callback
+  return are synthetic. The existing EQ initialization probe separately
+  executes the MEngine initializer and observes that it sets this cell to the
+  same state base.
+- **UNKNOWN:** no producer for `0x331` has been identified. A raw `0x331`
+  constant in `config.ap` at file offset `0x2855` has no Ghidra references at
+  the corresponding byte addresses, so it is not evidence of a sender.
+- **UNKNOWN:** `music.ap` `FUN_40614f08` passes message id `0x303` to a resident
+  helper and returns its result. The MEngine receiver is reached through its
+  dispatcher, but neither that wrapper nor the SDK's `send_sync_msg` name
+  establishes whether M30 waits for completion. The resident queue semantics
+  are unavailable.
+- **VERIFIED, static M30 code:** `_play`'s `FUN_60191080(1, 3, ptr)` target is
+  `FUN_60b50f18`, not an unmapped address. MEngine bank-table entry `0x31c`
+  maps file range `0xe100..0xe8ff` at `0x60b50d00`; the function starts at file
+  offset `0xe318`. Its code updates state and invokes an optional callback.
+
+The hash-pinned dispatcher probe and decompile are retained in
+[`mengine-0x331-handler.c`](evidence/kernel-op-table-2026-11-27/mengine-0x331-handler.c).
 
 ## Media-library slots 0x40..0x43 (INFERENCE, halfword scan of the stubs)
 
