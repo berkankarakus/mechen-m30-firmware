@@ -57,6 +57,24 @@ code remain possible. The scan's other `+0x18/+0x19` candidates use generic
 parameters or pool-resolved bases outside the target settings blocks, so they
 are not attributed to the persistent settings bytes.
 
+### Supplemental scan of the remaining community APs (2026-12-02)
+
+`tools/ghidra/run_persistent_dae_writer_supplement_probe.sh` hash-pins and
+scans `browser.ap` (449 functions), `manager.ap` (22), `playlist.ap` (386),
+`udisk.ap` (95), `usound.ap` (87), and `upgrade.ap` (161). All six completed
+with zero decompile failures. Combined with the original five-overlay scan,
+the bounded scan covers all 11 community APs and 3,500 functions.
+
+The additional `+0x18/+0x19` candidates do not resolve to either target
+persistent settings-block base. Browser and upgrade candidates resolve to
+runtime state `0x9fc1a1c8`; playlist candidates resolve to base `0x9fc15504`
+or a stack-local expression. No supplemental decompile text matched the
+literal id-`0xf0000`/length-`0xf0`/op-`0x13` save-call pattern; computed or
+differently rendered operands remain unknown. This strengthens only the
+bounded negative for direct decompiled stores: indirect writes, whole-block
+copies, resident code, and unmapped code remain unknown. Per-AP logs are
+written to the wrapper's temporary output directory.
+
 ## Record id `0xf0000`
 
 **VERIFIED call sites and literal pool words:**
