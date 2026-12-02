@@ -30,7 +30,7 @@ EXPORT6_STATUS_QUERY_MASK = 0x80
 EXPORT6_STATE_GATE_MASK = 0x01
 EXPORT6_MESSAGE_GATE_MASK = 0x02
 EXPORT6_MESSAGE_ID = 0x00B0
-EXPORT5_ID_0C_OPERATION_VALUES: tuple[int, ...] = (
+EXPORT5_OPERATION_VALUES: tuple[int, ...] = (
     0x00,
     0x01,
     0x02,
@@ -43,8 +43,15 @@ EXPORT5_ID_0C_OPERATION_VALUES: tuple[int, ...] = (
     0x28,
     0x3C,
 )
-EXPORT5_ID_0C_RAM_OFFSET = 0x358
-EXPORT5_ID_0C_STATE_MAX = 0x0B
+EXPORT5_RAM_OFFSETS: dict[int, int] = {
+    0x03: 0x35A,
+    0x04: 0x362,
+    0x06: 0x35C,
+    0x09: 0x35E,
+    0x0A: 0x360,
+    0x0C: 0x358,
+}
+EXPORT5_STATE_MAX = 0x0B
 
 
 @dataclass(frozen=True)
@@ -65,35 +72,42 @@ class KeyDriverExport6Result:
 
 
 @dataclass(frozen=True)
-class KeyDriverExport5Id0cResult:
-    """Raw caller-side transition observed for export-5 key ID 0x0c."""
+class KeyDriverExport5Result:
+    """Raw caller-side transition observed for accepted export-5 IDs."""
 
     operation_0x3a_argument: int
-    ram_offset: int
-    ram_value: int
+    ram_writes: tuple[tuple[int, int], ...]
 
 
-def key_driver_export5_id0c_transition(value: int) -> KeyDriverExport5Id0cResult:
-    """Model export-5's measured ID-0x0c value transform, without naming it.
+def key_driver_export5_transition(key_id: int, value: int) -> KeyDriverExport5Result:
+    """Model measured export-5 transitions for its six accepted numeric IDs.
 
-    The hash-pinned MIPS16 probe swept all input bytes. Values 0 through 10
-    index an observed operation-argument table; higher values pass 0x55 to
-    operation 0x3a. The same path stores the input capped at 11 in driver RAM.
-    The operation's device meaning and the semantics of its MMIO writes remain
-    unknown and are deliberately outside this model.
+    The hash-pinned MIPS16 probe swept all byte values for IDs 0x03, 0x04,
+    0x06, 0x09, 0x0a, and 0x0c. Values 0 through 10 index the same observed
+    operation-argument table for each ID; higher values pass 0x55 to operation
+    0x3a. Each path stores the input capped at 11 in its ID-specific RAM byte.
+    ID 0x03 also writes 0x10 to the following byte. Operation meaning and
+    MMIO semantics remain unknown and are deliberately outside this model.
     """
+    if key_id not in EXPORT5_RAM_OFFSETS:
+        raise ValueError("export-5 key ID is not in the measured accepted set")
+
     if not 0 <= value <= 0xFF:
         raise ValueError("export-5 value must fit an unsigned byte")
 
-    if value < len(EXPORT5_ID_0C_OPERATION_VALUES):
-        operation_argument = EXPORT5_ID_0C_OPERATION_VALUES[value]
+    if value < len(EXPORT5_OPERATION_VALUES):
+        operation_argument = EXPORT5_OPERATION_VALUES[value]
     else:
         operation_argument = 0x55
 
-    return KeyDriverExport5Id0cResult(
+    ram_offset = EXPORT5_RAM_OFFSETS[key_id]
+    ram_writes = ((ram_offset, min(value, EXPORT5_STATE_MAX)),)
+    if key_id == 0x03:
+        ram_writes += ((ram_offset + 1, 0x10),)
+
+    return KeyDriverExport5Result(
         operation_0x3a_argument=operation_argument,
-        ram_offset=EXPORT5_ID_0C_RAM_OFFSET,
-        ram_value=min(value, EXPORT5_ID_0C_STATE_MAX),
+        ram_writes=ram_writes,
     )
 
 

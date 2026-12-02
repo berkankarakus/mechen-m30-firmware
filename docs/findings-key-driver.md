@@ -390,24 +390,24 @@ It does **not** yet prove:
 - application-specific consumers beyond the shared key filter;
 - timing values in real milliseconds.
 
-### Export slot 5, key ID `0x0c`
+### Export slot 5, accepted IDs and value mapping
 
 `bash tools/ghidra/run_key_driver_op5_probe.sh` executes the hash-pinned
 `key.drv` MIPS16 entry at `0x0900912c`. A separate 256-ID scan at value 8
 identifies six accepted IDs; then all 256 input values are tested for each of
-those IDs. In the `0x0c` path, input
-values `0..10` select operation-`0x3a` arguments
+those IDs. For every accepted ID, input values `0..10` select
+operation-`0x3a` arguments
 `[0,1,2,4,6,8,10,0x14,0x1e,0x28,0x3c]`; values `11..255` select `0x55`.
 For all six accepted IDs, the path stores `min(value, 11)` at its ID-specific
 driver-RAM offset: `0x0c` → `0x358`, `0x03` → `0x35a`, `0x06` → `0x35c`,
 `0x09` → `0x35e`, `0x0a` → `0x360`, and `0x04` → `0x362`. ID `0x03` also
 writes `0x10` at offset `0x35b`. Other IDs reject in the tested zeroed-state
 setup. These are observed numeric paths, not physical key or device-setting
-names. The exact operation-`0x3a` argument mapping is asserted only for ID
-`0x0c`; the other accepted IDs are checked for call shape, RAM, and MMIO effects.
+names. The exact operation-`0x3a` argument mapping, RAM writes, and synthetic
+MMIO effects are asserted for all six IDs across all byte values.
 
-`tools/sim/key_driver.py` models only the exhaustive `0x0c` value mapping and
-RAM byte transition. The operation-`0x3a` service meaning and observed MMIO
+`tools/sim/key_driver.py` models the six accepted IDs' value mapping and RAM
+byte transitions. The operation-`0x3a` service meaning and observed MMIO
 writes remain unknown and are not modeled. The p-code environment uses
 synthetic kernel services, RAM, and MMIO; it does not establish device
 register semantics.

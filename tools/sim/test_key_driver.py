@@ -2,9 +2,10 @@ import unittest
 
 from key_driver import (
     ADC_THRESHOLDS,
+    EXPORT5_RAM_OFFSETS,
     KeyDriverRepeatState,
     classify_adc_sample,
-    key_driver_export5_id0c_transition,
+    key_driver_export5_transition,
     key_driver_export6_transition,
 )
 from key_filter import KEY_DOWN, KEY_HOLD, KEY_LONG_PRESS, KEY_RELEASE
@@ -112,25 +113,30 @@ class KeyDriverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             key_driver_export6_transition(0, 0, 0x100000000)
 
-    def test_export5_id0c_matches_all_measured_value_transforms(self):
+    def test_export5_matches_all_measured_ids_and_values(self):
         operation_values = (0, 1, 2, 4, 6, 8, 10, 0x14, 0x1E, 0x28, 0x3C)
 
-        for value in range(0x100):
-            with self.subTest(value=value):
-                result = key_driver_export5_id0c_transition(value)
-                expected_argument = (
-                    operation_values[value] if value < len(operation_values) else 0x55
-                )
+        for key_id, ram_offset in EXPORT5_RAM_OFFSETS.items():
+            for value in range(0x100):
+                with self.subTest(key_id=key_id, value=value):
+                    result = key_driver_export5_transition(key_id, value)
+                    expected_argument = (
+                        operation_values[value]
+                        if value < len(operation_values)
+                        else 0x55
+                    )
+                    expected_writes = ((ram_offset, min(value, 0x0B)),)
+                    if key_id == 0x03:
+                        expected_writes += ((ram_offset + 1, 0x10),)
 
-                self.assertEqual(result.operation_0x3a_argument, expected_argument)
-                self.assertEqual(result.ram_offset, 0x358)
-                self.assertEqual(result.ram_value, min(value, 0x0B))
+                    self.assertEqual(result.operation_0x3a_argument, expected_argument)
+                    self.assertEqual(result.ram_writes, expected_writes)
 
-    def test_export5_id0c_rejects_values_outside_byte_range(self):
-        for value in (-1, 0x100):
-            with self.subTest(value=value):
+    def test_export5_rejects_unmeasured_ids_and_values_outside_byte_range(self):
+        for key_id, value in ((0x05, 8), (0x03, -1), (0x0C, 0x100)):
+            with self.subTest(key_id=key_id, value=value):
                 with self.assertRaises(ValueError):
-                    key_driver_export5_id0c_transition(value)
+                    key_driver_export5_transition(key_id, value)
 
 
 if __name__ == "__main__":

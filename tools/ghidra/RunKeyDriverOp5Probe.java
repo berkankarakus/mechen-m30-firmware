@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /** Execute key.drv bank-A operation 5 and record its caller-visible effects. */
 public class RunKeyDriverOp5Probe extends GhidraScript {
@@ -34,6 +38,7 @@ public class RunKeyDriverOp5Probe extends GhidraScript {
     };
     private static final String EXPECTED_SHA256 =
         "858d56ff19106fccb75e35552c9cecca99dce0579c7daac5dce376d742f67ba1";
+    private final Map<Integer, Set<Long>> operationArgumentsByKeyId = new TreeMap<>();
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -178,22 +183,28 @@ public class RunKeyDriverOp5Probe extends GhidraScript {
             require(calls.get(1).startsWith("op=3a args=")
                     && calls.get(1).endsWith("/00000000/00000000/0000003a"),
                 "valid key ID produced an unexpected operation-0x3a call: " + calls);
-            if (keyId == 0x0c) {
-                int mappedValue = value < OPERATION_VALUES.length
-                    ? OPERATION_VALUES[value]
-                    : 0x55;
-                String expectedOperationCall = String.format(
-                    "op=3a args=%08x/00000000/00000000/0000003a",
-                    mappedValue
-                );
-                require(calls.get(1).equals(expectedOperationCall),
-                    String.format(
-                        "key ID 0x0c value 0x%02x produced %s, expected %s",
-                        value,
-                        calls.get(1),
-                        expectedOperationCall
-                    ));
-            }
+            long operationArgument = Long.parseUnsignedLong(
+                calls.get(1).substring("op=3a args=".length(), "op=3a args=".length() + 8),
+                16
+            );
+            operationArgumentsByKeyId
+                .computeIfAbsent(keyId, ignored -> new TreeSet<>())
+                .add(operationArgument);
+            int mappedValue = value < OPERATION_VALUES.length
+                ? OPERATION_VALUES[value]
+                : 0x55;
+            String expectedOperationCall = String.format(
+                "op=3a args=%08x/00000000/00000000/0000003a",
+                mappedValue
+            );
+            require(calls.get(1).equals(expectedOperationCall),
+                String.format(
+                    "key ID 0x%02x value 0x%02x produced %s, expected %s",
+                    keyId,
+                    value,
+                    calls.get(1),
+                    expectedOperationCall
+                ));
             require(returnValue == 0,
                 "valid key/value pair returned a nonzero status: "
                     + String.format("%08x", returnValue));
@@ -325,6 +336,14 @@ public class RunKeyDriverOp5Probe extends GhidraScript {
             for (int keyId = 0; keyId <= 0xff; keyId++) {
                 runCase(emulator, keyId, 8);
                 idCases++;
+            }
+
+            for (Map.Entry<Integer, Set<Long>> entry : operationArgumentsByKeyId.entrySet()) {
+                println(String.format(
+                    "KEY DRIVER OP5 ARGUMENTS id=%02x values=%s",
+                    entry.getKey(),
+                    entry.getValue()
+                ));
             }
 
             println("KEY DRIVER OP5 P-CODE PASS cases=" + (validIdValueCases + idCases)
