@@ -168,8 +168,8 @@ probe also records the stop-helper argument as `0x78` for every tested input.
 ### Stop helper `FUN_601910b0` (MIPS16 p-code, 2026-12-02)
 
 The hash-pinned `tools/ghidra/run_mengine_stop_helper_probe.sh` executes the
-real helper body for five combinations of initial state, first argument, and
-the scripted result of engine command `0x1a`.
+real helper body for six combinations of initial state, first argument, and
+the scripted results of engine commands `0x1a` and `0x1d`.
 
 * VERIFIED (p-code): with initial state byte `4`, the helper sends command
   `0x20`, then sets the byte to `2`; both initial state `4` and initial state
@@ -178,18 +178,23 @@ the scripted result of engine command `0x1a`.
 * VERIFIED (p-code): when command `0x1a` returns zero, first argument `1`
   leaves state byte `1`; first argument `0x78` sets state byte `0` and writes
   state offsets `+0x3c=1`, `+0x3d=0`. When command `0x1a` returns `-1`, the
-  helper returns zero, leaves state byte `2`, and calls the callback at
-  `0x600910e8` before the two callbacks observed at `0x60b50f18` and
-  `0xbfc11cbc`. A zero result from command `0x1a` makes the helper return 1.
+  helper returns zero, leaves state byte `2`, queries command `0x1d`, and
+  writes a normalized result to state `+3`. Tested query values `0x10001`,
+  `0x10007`, and `0x77777777` normalize to `1`, `6`, and `3`. A zero result
+  from command `0x1a` makes the helper return 1.
+* VERIFIED (p-code): the error query is handled by real `FUN_600910e8`, which
+  passes the returned word to `FUN_60091070`. That function subtracts the
+  literal `0x00010001`; relative values 0, 1/2, and 6 map to bytes 1, 2, and
+  6, while an unlisted value maps to 3. The query result itself is synthetic.
 * VERIFIED (p-code): the `0x78` input is tested as a value against `1`; it is
   not used as a delay or timeout by this helper. Its wider semantic name is
   UNKNOWN.
-* Synthetic: the resident command gateway at `0xbfc11cc5` returns scripted
-  values (zero for selectors other than `0x1a`); engine callbacks at
-  `0x600910e8` and `0x60b50f19`, and the module-`0x0f` import at `0xbfc11cbd`,
-  return synthetic zero. The probe initializes `a3=0`; the outer caller's
-  runtime `a3` value was not traced. It confirms branch behavior and call
-  order for the scripted inputs, not the effects of those external services.
+* Synthetic: the module-`0x0f` gateway at `0xbfc11cc5` returns scripted
+  command results; the callback at `0x60b50f19` and module-`0x0f` import at
+  `0xbfc11cbd` return synthetic zero. The probe initializes `a3=0`; the outer
+  caller's runtime `a3` value was not traced. It confirms state writes and
+  call order for the scripted inputs, not the effects of those external
+  services.
 
 * No send or post call to `music.ap` appears in this function.
 * A byte search of every module in `analysis/community/fw` finds the address

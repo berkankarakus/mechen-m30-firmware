@@ -18,9 +18,10 @@ public class RunMengineStopHelperProbe extends GhidraScript {
     private static final long STACK = 0x9fc1bff0L;
     private static final long STATE = 0x9fc15c88L;
     private static final long HANDLE_CELL = 0x9fc15c0cL;
+    private static final long ERROR_STATE = STATE + 3;
     private static final long GENERIC_CALL = 0xbfc11cc4L;
     private static final long[] CALLBACKS = {
-        0x600910e8L, 0x60150dd4L, 0x60b50f18L, 0xbfc11cbcL
+        0x60150dd4L, 0x60b50f18L, 0xbfc11cbcL
     };
 
     private static final class CommandCall {
@@ -89,7 +90,9 @@ public class RunMengineStopHelperProbe extends GhidraScript {
         int initialState,
         int inputMode,
         int commandResult,
+        long errorQueryValue,
         int expectedState,
+        int expectedErrorState,
         int expectedState3c,
         int expectedState3d
     ) throws Exception {
@@ -107,6 +110,7 @@ public class RunMengineStopHelperProbe extends GhidraScript {
             });
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             writeByte(emulator, STATE, initialState);
+            writeByte(emulator, ERROR_STATE, 0xcc);
             writeByte(emulator, STATE + 0x3c, 0xaa);
             writeByte(emulator, STATE + 0x3d, 0xbb);
             writeByte(emulator, STATE + 0x2b, 0x04);
@@ -133,9 +137,18 @@ public class RunMengineStopHelperProbe extends GhidraScript {
                     long[] args = arguments(emulator);
                     commandCalls.add(new CommandCall(args));
                     int result = args[1] == 0x1a ? commandResult : 0;
+                    if (args[1] == 0x1d) {
+                        require(args[0] == 0x12345678L
+                                && args[2] >= STACK - 0x100
+                                && args[2] < STACK + 0x100,
+                            name + ": error query did not target the local result buffer");
+                        writeWord(emulator, args[2], errorQueryValue);
+                    }
                     println(String.format("MENGINE STOP COMMAND %s selector=%02x args=%s result=%d%s",
                         name, args[1], formatArguments(args), result,
-                        args[1] == 0x1a ? " synthetic-command-result" : " synthetic-zero"));
+                        args[1] == 0x1a ? " synthetic-command-result"
+                            : (args[1] == 0x1d ? " synthetic-error-query"
+                                : " synthetic-zero")));
                     returnFromStub(emulator, result);
                     continue;
                 }
@@ -173,7 +186,9 @@ public class RunMengineStopHelperProbe extends GhidraScript {
             int helperReturn = (int)reg(emulator, "v0");
             require(helperReturn == (commandResult == 0 ? 1 : 0),
                 name + ": helper return=" + helperReturn);
-            require(commandCalls.size() == (initialState == 4 ? 4 : 3),
+            int expectedCommandCalls = (initialState == 4 ? 4 : 3)
+                + (commandResult == 0 ? 0 : 1);
+            require(commandCalls.size() == expectedCommandCalls,
                 name + ": generic command call count=" + commandCalls.size());
             require(commandCalls.get(0).args[1] == (initialState == 4 ? 0x20 : 0x16),
                 name + ": unexpected first selector");
@@ -181,6 +196,8 @@ public class RunMengineStopHelperProbe extends GhidraScript {
                 name + ": final selector was not 0x12");
             require(byteAt(emulator, STATE) == expectedState,
                 name + ": unexpected final state byte=" + byteAt(emulator, STATE));
+            require(byteAt(emulator, ERROR_STATE) == expectedErrorState,
+                name + ": unexpected error-state byte=" + byteAt(emulator, ERROR_STATE));
             require(byteAt(emulator, STATE + 0x3c) == expectedState3c,
                 name + ": unexpected state+0x3c=" + byteAt(emulator, STATE + 0x3c));
             require(byteAt(emulator, STATE + 0x3d) == expectedState3d,
@@ -196,12 +213,13 @@ public class RunMengineStopHelperProbe extends GhidraScript {
             }
 
             println(String.format(
-                "MENGINE STOP CASE %s state=%02x mode=%02x command-1a=%d helper-return=%d final=%02x state3c=%02x state3d=%02x callbacks=%d",
+                "MENGINE STOP CASE %s state=%02x mode=%02x command-1a=%d helper-return=%d error=%02x final=%02x state3c=%02x state3d=%02x callbacks=%d",
                 name,
                 initialState,
                 inputMode,
                 commandResult,
                 helperReturn,
+                byteAt(emulator, ERROR_STATE),
                 byteAt(emulator, STATE),
                 byteAt(emulator, STATE + 0x3c),
                 byteAt(emulator, STATE + 0x3d),
@@ -226,11 +244,12 @@ public class RunMengineStopHelperProbe extends GhidraScript {
             ).setWrite(true);
         }
 
-        runCase("state-four-mode-78-success", 4, 0x78, 0, 0, 1, 0);
-        runCase("state-four-mode-78-failure", 4, 0x78, -1, 2, 0xaa, 0xbb);
-        runCase("state-two-mode-78-success", 2, 0x78, 0, 0, 1, 0);
-        runCase("state-two-mode-78-failure", 2, 0x78, -1, 2, 0xaa, 0xbb);
-        runCase("state-four-mode-one-success", 4, 1, 0, 1, 0xaa, 0xbb);
-        println("MENGINE STOP HELPER P-CODE PASS cases=5 external-services=synthetic");
+        runCase("state-four-mode-78-success", 4, 0x78, 0, 0, 0, 0xcc, 1, 0);
+        runCase("state-four-mode-78-failure", 4, 0x78, -1, 0x10001, 2, 1, 0xaa, 0xbb);
+        runCase("state-two-mode-78-success", 2, 0x78, 0, 0, 0, 0xcc, 1, 0);
+        runCase("state-two-mode-78-failure", 2, 0x78, -1, 0x10007, 2, 6, 0xaa, 0xbb);
+        runCase("state-two-mode-78-unknown-error", 2, 0x78, -1, 0x77777777, 2, 3, 0xaa, 0xbb);
+        runCase("state-four-mode-one-success", 4, 1, 0, 0, 1, 0xcc, 0xaa, 0xbb);
+        println("MENGINE STOP HELPER P-CODE PASS cases=6 external-services=synthetic");
     }
 }
