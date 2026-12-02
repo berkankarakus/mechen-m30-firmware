@@ -4,6 +4,7 @@ from key_driver import (
     ADC_THRESHOLDS,
     KeyDriverRepeatState,
     classify_adc_sample,
+    key_driver_export5_id0c_transition,
     key_driver_export6_transition,
 )
 from key_filter import KEY_DOWN, KEY_HOLD, KEY_LONG_PRESS, KEY_RELEASE
@@ -110,6 +111,26 @@ class KeyDriverTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             key_driver_export6_transition(0, 0, 0x100000000)
+
+    def test_export5_id0c_matches_all_measured_value_transforms(self):
+        operation_values = (0, 1, 2, 4, 6, 8, 10, 0x14, 0x1E, 0x28, 0x3C)
+
+        for value in range(0x100):
+            with self.subTest(value=value):
+                result = key_driver_export5_id0c_transition(value)
+                expected_argument = (
+                    operation_values[value] if value < len(operation_values) else 0x55
+                )
+
+                self.assertEqual(result.operation_0x3a_argument, expected_argument)
+                self.assertEqual(result.ram_offset, 0x358)
+                self.assertEqual(result.ram_value, min(value, 0x0B))
+
+    def test_export5_id0c_rejects_values_outside_byte_range(self):
+        for value in (-1, 0x100):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    key_driver_export5_id0c_transition(value)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,21 @@ EXPORT6_STATUS_QUERY_MASK = 0x80
 EXPORT6_STATE_GATE_MASK = 0x01
 EXPORT6_MESSAGE_GATE_MASK = 0x02
 EXPORT6_MESSAGE_ID = 0x00B0
+EXPORT5_ID_0C_OPERATION_VALUES: tuple[int, ...] = (
+    0x00,
+    0x01,
+    0x02,
+    0x04,
+    0x06,
+    0x08,
+    0x0A,
+    0x14,
+    0x1E,
+    0x28,
+    0x3C,
+)
+EXPORT5_ID_0C_RAM_OFFSET = 0x358
+EXPORT5_ID_0C_STATE_MAX = 0x0B
 
 
 @dataclass(frozen=True)
@@ -47,6 +62,39 @@ class KeyDriverExport6Result:
 
     queried_status: bool
     message_id: int | None
+
+
+@dataclass(frozen=True)
+class KeyDriverExport5Id0cResult:
+    """Raw caller-side transition observed for export-5 key ID 0x0c."""
+
+    operation_0x3a_argument: int
+    ram_offset: int
+    ram_value: int
+
+
+def key_driver_export5_id0c_transition(value: int) -> KeyDriverExport5Id0cResult:
+    """Model export-5's measured ID-0x0c value transform, without naming it.
+
+    The hash-pinned MIPS16 probe swept all input bytes. Values 0 through 10
+    index an observed operation-argument table; higher values pass 0x55 to
+    operation 0x3a. The same path stores the input capped at 11 in driver RAM.
+    The operation's device meaning and the semantics of its MMIO writes remain
+    unknown and are deliberately outside this model.
+    """
+    if not 0 <= value <= 0xFF:
+        raise ValueError("export-5 value must fit an unsigned byte")
+
+    if value < len(EXPORT5_ID_0C_OPERATION_VALUES):
+        operation_argument = EXPORT5_ID_0C_OPERATION_VALUES[value]
+    else:
+        operation_argument = 0x55
+
+    return KeyDriverExport5Id0cResult(
+        operation_0x3a_argument=operation_argument,
+        ram_offset=EXPORT5_ID_0C_RAM_OFFSET,
+        ram_value=min(value, EXPORT5_ID_0C_STATE_MAX),
+    )
 
 
 def key_driver_export6_transition(

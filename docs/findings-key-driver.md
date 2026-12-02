@@ -390,6 +390,26 @@ It does **not** yet prove:
 - application-specific consumers beyond the shared key filter;
 - timing values in real milliseconds.
 
+### Export slot 5, key ID `0x0c`
+
+`bash tools/ghidra/run_key_driver_op5_probe.sh` executes the hash-pinned
+`key.drv` MIPS16 entry at `0x0900912c`. A 256-value sweep for key ID `0x0c`
+and a separate 256-ID scan at value 8 both pass. In the `0x0c` path, input
+values `0..10` select operation-`0x3a` arguments
+`[0,1,2,4,6,8,10,0x14,0x1e,0x28,0x3c]`; values `11..255` select `0x55`.
+The path stores `min(value, 11)` at driver-RAM offset `0x358`. At value 8,
+the scan also accepts IDs `0x03`, `0x04`, `0x06`, `0x09`, and `0x0a`, with
+stores at offsets `0x35a`, `0x362`, `0x35c`, `0x35e`, and `0x360` respectively;
+ID `0x03` additionally writes `0x10` at offset `0x35b`. Other IDs reject in
+the tested zeroed-state setup. These are observed numeric paths, not physical
+key or device-setting names.
+
+`tools/sim/key_driver.py` models only the exhaustive `0x0c` value mapping and
+RAM byte transition. The operation-`0x3a` service meaning and observed MMIO
+writes remain unknown and are not modeled. The p-code environment uses
+synthetic kernel services, RAM, and MMIO; it does not establish device
+register semantics.
+
 No flashable patch is proposed from this analysis. Further progress on this
 path needs evidence for the RAM normalization table, physical ADC mapping, or
 real sampling cadence; these are left as caller-provided or unresolved.
