@@ -1,11 +1,16 @@
 import unittest
 
 from mengine_file_switch import (
+    END_POSITION_STEP_MS,
+    END_POSITION_WINDOW_MS,
+    END_OF_TRACK_SWITCH_CALL,
+    EndPositionPollResult,
     FileSwitchCallees,
     STATUS_ADVANCE_FAILED,
     STATUS_OK,
     STATUS_PLAY_FAILED,
     STATUS_STOP_OR_READY_FAILED,
+    mengine_end_position_poll,
     mengine_file_switch,
 )
 
@@ -95,6 +100,56 @@ class MengineFileSwitchTests(unittest.TestCase):
     def test_rejects_out_of_range_bytes(self) -> None:
         with self.assertRaises(ValueError):
             mengine_file_switch(256, 0, False, callees())
+
+
+class MengineEndPositionPollTests(unittest.TestCase):
+    def test_community_pads_near_end_when_mmio_bit_is_clear(self):
+        result = mengine_end_position_poll("community", 99_000, 100_000, 0)
+
+        self.assertEqual(
+            result,
+            EndPositionPollResult(99_000 + END_POSITION_STEP_MS, None),
+        )
+
+    def test_community_requests_transition_when_mmio_bit_is_set(self):
+        result = mengine_end_position_poll("community", 99_000, 100_000, 0x08)
+
+        self.assertEqual(result, EndPositionPollResult(99_000, END_OF_TRACK_SWITCH_CALL))
+
+    def test_stock_pads_near_end_without_mmio_condition(self):
+        result = mengine_end_position_poll("stock", 99_000, 100_000, 0x08)
+
+        self.assertEqual(
+            result,
+            EndPositionPollResult(99_000 + END_POSITION_STEP_MS, None),
+        )
+
+    def test_stock_requests_transition_at_exact_end(self):
+        result = mengine_end_position_poll("stock", 100_000, 100_000, 0)
+
+        self.assertEqual(result, EndPositionPollResult(100_000, END_OF_TRACK_SWITCH_CALL))
+
+    def test_both_variants_request_transition_outside_near_end_window(self):
+        position = 100_000 - END_POSITION_WINDOW_MS - 1
+
+        for variant in ("community", "stock"):
+            with self.subTest(variant=variant):
+                result = mengine_end_position_poll(variant, position, 100_000, 0)
+
+                self.assertEqual(
+                    result,
+                    EndPositionPollResult(position, END_OF_TRACK_SWITCH_CALL),
+                )
+
+    def test_rejects_unknown_variant_and_values_outside_uint32(self):
+        with self.assertRaises(ValueError):
+            mengine_end_position_poll("other", 0, 1, 0)
+
+        with self.assertRaises(ValueError):
+            mengine_end_position_poll("stock", -1, 1, 0)
+
+        with self.assertRaises(ValueError):
+            mengine_end_position_poll("stock", 0, 1, 0x1_0000_0000)
 
 
 if __name__ == "__main__":

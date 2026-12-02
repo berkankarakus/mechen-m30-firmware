@@ -19,6 +19,10 @@ STATUS_OK = 0
 STATUS_STOP_OR_READY_FAILED = 1
 STATUS_ADVANCE_FAILED = 2
 STATUS_PLAY_FAILED = 3
+UINT32_MAX = 0xFFFFFFFF
+END_POSITION_STEP_MS = 250
+END_POSITION_WINDOW_MS = 5000
+END_OF_TRACK_SWITCH_CALL = (0, 4, 0)
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,54 @@ class FileSwitchResult:
     resume_position_copied: bool
     play_called_with: int | None
     advance_calls: int
+
+
+@dataclass(frozen=True)
+class EndPositionPollResult:
+    """One execution of the poller's near-end position decision block."""
+
+    position_after: int
+    file_switch_arguments: tuple[int, int, int] | None
+
+
+def mengine_end_position_poll(
+    firmware_variant: str,
+    position: int,
+    total_time: int,
+    mmio_flags: int,
+) -> EndPositionPollResult:
+    """Model the stock/community difference in MEngine's near-end poller.
+
+    This decision block runs only after the poller has received status 0, seen
+    engine state 2 or 4, and passed its byte-6 gate. Those outer conditions,
+    the status query, and the eventual transition handler are not modeled.
+
+    The values come from the community and stock ``mengine.ap`` resident
+    ``FUN_bfc11504`` decompiles. A transition branch calls MEngine
+    ``FUN_60191368`` through the resident pointer with ``(0, 4, 0)``. The MMIO
+    value is an input; its physical meaning has not been recovered.
+    """
+    if firmware_variant not in ("community", "stock"):
+        raise ValueError("firmware_variant must be 'community' or 'stock'")
+
+    _validate_uint32(position, "position")
+    _validate_uint32(total_time, "total_time")
+    _validate_uint32(mmio_flags, "mmio_flags")
+
+    threshold = (total_time - END_POSITION_WINDOW_MS) & UINT32_MAX
+    near_end = threshold <= position
+
+    if firmware_variant == "community":
+        pad_position = (mmio_flags & 0x08) == 0 and near_end
+    else:
+        pad_position = position != total_time and not (position < threshold)
+
+    if not pad_position:
+        return EndPositionPollResult(position, END_OF_TRACK_SWITCH_CALL)
+
+    next_position = min(position + END_POSITION_STEP_MS, total_time)
+
+    return EndPositionPollResult(next_position, None)
 
 
 def mengine_file_switch(
@@ -108,3 +160,8 @@ def mengine_file_switch(
 def _validate_byte(value: int, name: str) -> None:
     if not isinstance(value, int) or not 0 <= value <= 0xFF:
         raise ValueError(f"{name} must fit an unsigned byte")
+
+
+def _validate_uint32(value: int, name: str) -> None:
+    if not isinstance(value, int) or not 0 <= value <= UINT32_MAX:
+        raise ValueError(f"{name} must fit an unsigned 32-bit word")

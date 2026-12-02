@@ -121,11 +121,9 @@ INFERENCE):
   to 1 it sends `{0, 4, 2}`, any other value `{0, 3, 3}`.
 - State 3 resets engine bytes (error path).
 
-So a normal end of data reaches music.ap as one of these three engine messages
-from the poller, not through `mmm_mp.al` itself. The send function
-(`*0xbfc117a8`) and the receiving side of `{0, 4, x}` were not traced here
-(UNKNOWN), and the repo's earlier `{0x304, payload 0x44}` finding is a different
-edge (UI tick to the mode-4 callback).
+So a normal end of data reaches the poller's indirect MEngine file-switch call,
+not `mmm_mp.al` itself. The repo's earlier `{0x304, payload 0x44}` finding is a
+different edge (UI tick to the mode-4 callback).
 
 ### Poller task wiring (static MIPS16 decompile and references, 2026-12-02)
 
@@ -139,6 +137,33 @@ kernel op `0x4a`; the task entry calls `FUN_60051278`. When SHM id 3 attaches,
 indirectly calls the resident `FUN_bfc117d0` entry. The registration probe
 verifies the task record with synthetic service results; the call chain and
 poller gates here are static, not a full task p-code run.
+
+### Stock/community end-position difference (static decompile, 2026-12-02)
+
+The stock `mengine.ap` SHA-256 is
+`1340bac3cb68043f7a9651ee7959c2f502e6759c7debe0626f07ef9231896d4d`.
+Comparing `FUN_bfc11504` in stock and community shows a different decision in
+the state-0, engine-state-2/4, byte-`+6`-zero path above. Both use a 5000 ms
+window and a 250 ms position step, but:
+
+- Stock requests `{0, 4, 0}` when position equals total length or is earlier
+  than `total - 5000`; otherwise it advances position by 250 ms and clamps it
+  to total.
+- Community advances and clamps only when MMIO bit `0x8` is clear and position
+  is at least `total - 5000`; otherwise it requests `{0, 4, 0}`.
+
+The literal at `0xbfc117c8` resolves to MMIO address `0xc0160050`; the meaning
+of bit `0x8` is UNKNOWN. This is a VERIFIED static cross-build code difference,
+not a p-code result or a demonstrated device-visible playback difference. It
+provides a regression target for end-of-track transition behavior; whether it
+changes auto-advance or audible playback depends on MEngine helper outcomes
+and hardware state, which remain UNKNOWN. `tools/sim/mengine_file_switch.py` models
+only this branch decision, with `mmio_flags` supplied by the caller. In the
+community image, `0xbfc117a8` contains the MIPS16 pointer `0x60191369` to
+`FUN_60191368`; the poller's `(0, 4, 0)` call therefore enters the existing
+MEngine file-switch function with switch mode 4 and requested mode 0. The
+function's helper outcomes remain synthetic in its p-code probe, so the actual
+track advance is not established by this link alone.
 
 Reproduce the address and call-site checks with `LoadAP.java` followed by
 `DumpAt.java 0x60051278,0x60051034,0xbfc117d0,0xbfc11504`,
