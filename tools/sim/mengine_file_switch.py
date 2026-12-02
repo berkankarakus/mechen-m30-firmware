@@ -1,11 +1,12 @@
-"""Decision model of MEngine ``FUN_60191368`` (``mengine_file_switch``).
+"""Decision model of MEngine file-switch and end-position decisions.
 
-Source: MIPS16 p-code probe of ``analysis/community/fw/mengine.ap`` function
-``FUN_60191368`` (see ``docs/findings-mmm-bp-music-bridge.md``). The callee
-results (stop helper, readiness check, track advance, idle check, ``_play``)
-remain inputs because their bodies reach ROM services that are not in the
-corpus. The model returns decisions and observed shared-state writes, not any
-audio or message effect.
+The file-switch function ``FUN_60191368`` and resident poller
+``FUN_bfc11504`` were executed as MIPS16 p-code from hash-pinned stock and
+community images (see ``docs/findings-mmm-bp-music-bridge.md``). Inputs and
+external service results remain explicit: the poller's status command, MMIO,
+and file-switch callee are synthetic; file-switch helper results are scripted
+because their ROM-facing effects are not in the corpus. The model returns
+decisions and observed state writes, not an audio or device effect.
 """
 
 from __future__ import annotations
@@ -69,6 +70,7 @@ def mengine_end_position_poll(
     position: int,
     total_time: int,
     mmio_flags: int,
+    selector: int = 0,
 ) -> EndPositionPollResult:
     """Model the stock/community difference in MEngine's near-end poller.
 
@@ -77,9 +79,11 @@ def mengine_end_position_poll(
     the status query, and the eventual transition handler are not modeled.
 
     The values come from the community and stock ``mengine.ap`` resident
-    ``FUN_bfc11504`` decompiles. A transition branch calls MEngine
-    ``FUN_60191368`` through the resident pointer with ``(0, 4, 0)``. The MMIO
-    value is an input; its physical meaning has not been recovered.
+    ``FUN_bfc11504`` p-code probes. Selector zero uses the stock/community
+    position rule and may call ``FUN_60191368`` with ``(0, 4, 0)``; selector
+    one sends ``(0, 4, 2)``, and other tested nonzero selectors send
+    ``(0, 3, 3)``. The MMIO value is an input; its physical meaning has not
+    been recovered.
     """
     if firmware_variant not in ("community", "stock"):
         raise ValueError("firmware_variant must be 'community' or 'stock'")
@@ -87,6 +91,13 @@ def mengine_end_position_poll(
     _validate_uint32(position, "position")
     _validate_uint32(total_time, "total_time")
     _validate_uint32(mmio_flags, "mmio_flags")
+    _validate_byte(selector, "selector")
+
+    if selector == 1:
+        return EndPositionPollResult(position, (0, 4, 2))
+
+    if selector != 0:
+        return EndPositionPollResult(position, (0, 3, 3))
 
     threshold = (total_time - END_POSITION_WINDOW_MS) & UINT32_MAX
     near_end = threshold <= position
@@ -110,6 +121,7 @@ def mengine_end_position_poll_sequence(
     total_time: int,
     mmio_flags: int,
     poll_limit: int,
+    selector: int = 0,
 ) -> EndPositionPollSequence:
     """Repeat the near-end decision with unchanged status and MMIO inputs.
 
@@ -130,6 +142,7 @@ def mengine_end_position_poll_sequence(
             positions[-1],
             total_time,
             mmio_flags,
+            selector,
         )
         positions.append(result.position_after)
 

@@ -138,13 +138,13 @@ indirectly calls the resident `FUN_bfc117d0` entry. The registration probe
 verifies the task record with synthetic service results; the call chain and
 poller gates here are static, not a full task p-code run.
 
-### Stock/community end-position difference (static decompile, 2026-12-02)
+### Stock/community end-position difference (MIPS16 p-code, 2026-12-02)
 
 The stock `mengine.ap` SHA-256 is
 `1340bac3cb68043f7a9651ee7959c2f502e6759c7debe0626f07ef9231896d4d`.
 Comparing `FUN_bfc11504` in stock and community shows a different decision in
-the state-0, engine-state-2/4, byte-`+6`-zero path above. Both use a 5000 ms
-window and a 250 ms position step, but:
+the state-0, engine-state-2/4, byte-`+6`-zero path above. For selector byte
+`+2 == 0`, both use a 5000 ms window and a 250 ms position step, but:
 
 - Stock requests `{0, 4, 0}` when position equals total length or is earlier
   than `total - 5000`; otherwise it advances position by 250 ms and clamps it
@@ -152,27 +152,51 @@ window and a 250 ms position step, but:
 - Community advances and clamps only when MMIO bit `0x8` is clear and position
   is at least `total - 5000`; otherwise it requests `{0, 4, 0}`.
 
+Selector byte `+2 == 1` instead requests `{0, 4, 2}`; values `2`, `3`, and
+`0xff` request `{0, 3, 3}` in both images. These selector branches do not use
+the stock/community position rule above.
+
 The literal at `0xbfc117c8` resolves to MMIO address `0xc0160050`; the meaning
-of bit `0x8` is UNKNOWN. This is a VERIFIED static cross-build code difference,
-not a p-code result or a demonstrated device-visible playback difference. It
-provides a regression target for end-of-track transition behavior; whether it
-changes auto-advance or audible playback depends on MEngine helper outcomes
-and hardware state, which remain UNKNOWN. `tools/sim/mengine_file_switch.py` models
-only this branch decision, with `mmio_flags` supplied by the caller. In the
+of bit `0x8` is UNKNOWN. The cross-build difference is VERIFIED by static
+decompile and real-code p-code execution, not as a device-visible playback
+effect. Whether it changes auto-advance or audible playback depends on MEngine
+helper outcomes and hardware state, which remain UNKNOWN.
+`tools/sim/mengine_file_switch.py` models only this branch decision, with
+`mmio_flags` supplied by the caller. In the
 community image, `0xbfc117a8` contains the MIPS16 pointer `0x60191369` to
 `FUN_60191368`; the poller's `(0, 4, 0)` call therefore enters the existing
 MEngine file-switch function with switch mode 4 and requested mode 0. The
 function's helper outcomes remain synthetic in its p-code probe, so the actual
 track advance is not established by this link alone.
 
-The bounded host sequence model makes one practical consequence explicit:
-if the poller's outer gates keep passing and MMIO bit `0x8` stays clear, the
-community branch advances in 250 ms steps to the exact total and then keeps
-returning that same position without calling the file-switch function. Stock
-requests `(0, 4, 0)` on the following poll. This is a branch-level prediction,
-not a device result; the MMIO bit meaning, repeated scheduling, and callee
-outcome remain unknown. `mengine_end_position_poll_sequence` exposes this
-case for bounded host-side regression checks.
+The hash-pinned p-code probe executes the real `FUN_bfc11504` body in both
+images. Eight scenarios per image cover just before the 5-second window, its
+inclusive boundary, exact end, MMIO bit `0x8` set, selector byte `+2` values
+`0`, `1`, `2`, `3`, and `0xff`. All sixteen observed position updates and
+transition calls match the host model.
+At exact end with selector zero and MMIO bit clear, community clamps at total
+and makes no transition call; stock makes the `(0, 4, 0)` call. With selector
+zero and bit `0x8` set inside the window, community calls `(0, 4, 0)` while
+stock advances by 250 ms. Selector one sends `(0, 4, 2)` and selectors `2`,
+`3`, and `0xff` send `(0, 3, 3)` in both images.
+
+For these runs the command-`0x1c` status/position response was injected as
+status zero plus the selected position. The MMIO word at `0xc0160050` was
+synthetic, and the indirect file-switch call was recorded and returned zero;
+the actual meaning of the MMIO bit, poll scheduling, message delivery, and
+playback effect remain UNKNOWN. Reproduce with
+`bash tools/ghidra/run_mengine_end_position_poll_probe.sh community` and the
+same command with `stock`.
+
+For selector zero, the bounded host sequence model makes one practical
+consequence explicit: if the poller's outer gates keep passing and MMIO bit
+`0x8` stays clear, the community branch advances in 250 ms steps to the exact
+total and then keeps returning that same position without calling the
+file-switch function. Stock requests `(0, 4, 0)` on the following poll. This
+is a branch-level prediction, not a device result; the MMIO bit meaning,
+repeated scheduling, and callee outcome remain unknown.
+`mengine_end_position_poll_sequence` exposes this case for bounded host-side
+regression checks.
 
 Reproduce the address and call-site checks with `LoadAP.java` followed by
 `DumpAt.java 0x60051278,0x60051034,0xbfc117d0,0xbfc11504`,

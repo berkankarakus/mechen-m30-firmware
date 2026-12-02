@@ -118,6 +118,33 @@ class MengineEndPositionPollTests(unittest.TestCase):
 
         self.assertEqual(result, EndPositionPollResult(99_000, END_OF_TRACK_SWITCH_CALL))
 
+    def test_nonzero_selector_one_requests_mode_two_without_padding(self):
+        for variant in ("community", "stock"):
+            with self.subTest(variant=variant):
+                result = mengine_end_position_poll(
+                    variant,
+                    99_000,
+                    100_000,
+                    0,
+                    selector=1,
+                )
+
+                self.assertEqual(result, EndPositionPollResult(99_000, (0, 4, 2)))
+
+    def test_other_nonzero_selector_requests_mode_three_without_padding(self):
+        for variant in ("community", "stock"):
+            for selector in (2, 3, 0xFF):
+                with self.subTest(variant=variant, selector=selector):
+                    result = mengine_end_position_poll(
+                        variant,
+                        99_000,
+                        100_000,
+                        0,
+                        selector=selector,
+                    )
+
+                    self.assertEqual(result, EndPositionPollResult(99_000, (0, 3, 3)))
+
     def test_stock_pads_near_end_without_mmio_condition(self):
         result = mengine_end_position_poll("stock", 99_000, 100_000, 0x08)
 
