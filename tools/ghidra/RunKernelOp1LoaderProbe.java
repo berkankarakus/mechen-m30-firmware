@@ -1,5 +1,5 @@
 // Execute the real M30 kernel.drv bank-B0 operation-1 loader against
-// hash-pinned adhifi.al bytes. Filesystem and ROM helpers are synthetic.
+// Hash-pinned AL bytes. Filesystem and ROM helpers are synthetic.
 import ghidra.app.plugin.processors.sleigh.SleighLanguage;
 import ghidra.app.script.GhidraScript;
 import ghidra.pcode.emu.PcodeEmulator;
@@ -127,13 +127,18 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
         String expectedAlSha = fileName.equals("adhifi.al")
             ? "101f148c3410583e4bbf050a0cd90d2707f65c63c42c139b97be5617baffc744"
             : fileName.equals("mmm_mp.al")
-                ? "57b541ad791637e30135db6c114da98d5680b5f0907ffabf74bf57fa4977a199" : "";
+                ? "57b541ad791637e30135db6c114da98d5680b5f0907ffabf74bf57fa4977a199"
+                : fileName.equals("mmm_pp.al")
+                    ? "9a7a6c2215b2594e2ef816b8a3e592968921afff7747f3cadbd6e71bf74047d6"
+                    : "";
         require(sha256(kernel).equals(KERNEL_SHA), "unexpected kernel.drv SHA-256: " + sha256(kernel));
         require(!expectedAlSha.isEmpty() && sha256(al).equals(expectedAlSha),
             "unexpected or unsupported AL input: " + fileName + " sha256=" + sha256(al));
         require(al.length >= 0x44, fileName + " truncated before loader header");
         long headerWord = littleWord(al, 0x40) & 0xffffffffL;
-        long expectedHeaderWord = fileName.equals("adhifi.al") ? 0xbfc27bdcL : 0xbfc13865L;
+        long expectedHeaderWord = fileName.equals("adhifi.al")
+            ? 0xbfc27bdcL
+            : fileName.equals("mmm_pp.al") ? 0xbfc138c1L : 0xbfc13865L;
         require(headerWord == expectedHeaderWord,
             String.format("unexpected %s header word: %08x", fileName, headerWord));
         byte[] expectedMagic = {'y','q','h','x'};
@@ -151,8 +156,12 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
         }
         long expectedBssAddress = littleWord(al, 0x3c) & 0xffffffffL;
         int expectedBssLength = littleWord(al, 0x38);
-        long expectedBssStart = fileName.equals("adhifi.al") ? 0x9fc28c00L : 0x9fc13b04L;
-        int expectedBssSize = fileName.equals("adhifi.al") ? 0x330 : 0x1e0;
+        long expectedBssStart = fileName.equals("adhifi.al")
+            ? 0x9fc28c00L
+            : fileName.equals("mmm_pp.al") ? 0x9fc13c00L : 0x9fc13b04L;
+        int expectedBssSize = fileName.equals("adhifi.al")
+            ? 0x330
+            : fileName.equals("mmm_pp.al") ? 0xd0 : 0x1e0;
         require(expectedBssAddress == expectedBssStart && expectedBssLength == expectedBssSize,
             String.format("unexpected %s BSS range %08x+%x", fileName,
                 expectedBssAddress, expectedBssLength));
@@ -247,7 +256,7 @@ public class RunKernelOp1LoaderProbe extends GhidraScript {
                         headerRead = true;
                     } else {
                         require(sectionReads < expectedSections.size(),
-                            "loader issued more section reads than adhifi.al declares");
+                            "loader issued more section reads than " + fileName + " declares");
                         int[] section = expectedSections.get(sectionReads);
                         require(filePosition == section[0] && x2 == section[1]
                                 && x1 == (section[2] & 0xffffffffL),
