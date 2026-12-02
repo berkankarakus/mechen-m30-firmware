@@ -64,16 +64,16 @@ class KeyDriverTests(unittest.TestCase):
         self.assertEqual(long_press.event_type, KEY_LONG_PRESS)
         self.assertEqual(hold.event_type, KEY_HOLD)
 
-    def test_special_values_emit_their_proven_normalized_events(self):
+    def test_special_values_emit_their_proven_numeric_events(self):
         state = KeyDriverRepeatState(previous_value=0x12, repeat_count=3)
 
         release = state.process(0x30)
-        play = state.process(0x32)
-        card = state.process(0x34)
+        event_0c = state.process(0x32)
+        event_0d = state.process(0x34)
 
         self.assertEqual((release.key_code, release.event_type), (0x12, KEY_RELEASE))
-        self.assertEqual((play.key_code, play.event_type), (0x0C, KEY_DOWN))
-        self.assertEqual((card.key_code, card.event_type), (0x0D, KEY_DOWN))
+        self.assertEqual((event_0c.key_code, event_0c.event_type), (0x0C, KEY_DOWN))
+        self.assertEqual((event_0d.key_code, event_0d.event_type), (0x0D, KEY_DOWN))
         self.assertEqual((state.previous_value, state.repeat_count), (0, 0))
 
     def test_export6_emits_message_b0_for_observed_mask_and_zero_status(self):

@@ -22,10 +22,10 @@ ADC_SAMPLE_MASK = 0x7F
 ADC_THRESHOLDS: tuple[int, ...] = (0x03, 0x18, 0x2A, 0x3A, 0x4A, 0x5F, 0x6F)
 UNMAPPED_KEY_VALUE = 0xFF
 SPECIAL_RELEASE_INPUT = 0x30
-SPECIAL_PLAY_INPUT = 0x32
-SPECIAL_CARD_INPUT = 0x34
-SPECIAL_PLAY_KEY = 0x0C
-SPECIAL_CARD_KEY = 0x0D
+SPECIAL_INPUT_32 = 0x32
+SPECIAL_INPUT_34 = 0x34
+SPECIAL_EVENT_KEY_0C = 0x0C
+SPECIAL_EVENT_KEY_0D = 0x0D
 EXPORT6_STATUS_QUERY_MASK = 0x80
 EXPORT6_STATE_GATE_MASK = 0x01
 EXPORT6_MESSAGE_GATE_MASK = 0x02
@@ -162,17 +162,17 @@ class KeyDriverRepeatState:
 
             return event
 
-        if normalized_value == SPECIAL_PLAY_INPUT:
+        if normalized_value == SPECIAL_INPUT_32:
             self.previous_value = 0
             self.repeat_count = 0
 
-            return KeyEvent(SPECIAL_PLAY_KEY, KEY_DOWN)
+            return KeyEvent(SPECIAL_EVENT_KEY_0C, KEY_DOWN)
 
-        if normalized_value == SPECIAL_CARD_INPUT:
+        if normalized_value == SPECIAL_INPUT_34:
             self.previous_value = 0
             self.repeat_count = 0
 
-            return KeyEvent(SPECIAL_CARD_KEY, KEY_DOWN)
+            return KeyEvent(SPECIAL_EVENT_KEY_0D, KEY_DOWN)
 
         self.previous_value = normalized_value
         self.repeat_count = 1
