@@ -1,11 +1,11 @@
 """Decision model of MEngine ``FUN_60191368`` (``mengine_file_switch``).
 
-Source: static decompile of ``analysis/community/fw/mengine.ap`` bank
-``0x60190d00`` (see ``docs/findings-mmm-bp-music-bridge.md``). Not executed in
-p-code. The callee results (stop helper, readiness check, track advance, idle
-check, ``_play``) are inputs, because their bodies reach ROM services that are
-not in the corpus. The model returns the decisions and the shared-state writes
-of the final branch, not any audio or message effect.
+Source: MIPS16 p-code probe of ``analysis/community/fw/mengine.ap`` function
+``FUN_60191368`` (see ``docs/findings-mmm-bp-music-bridge.md``). The callee
+results (stop helper, readiness check, track advance, idle check, ``_play``)
+remain inputs because their bodies reach ROM services that are not in the
+corpus. The model returns decisions and observed shared-state writes, not any
+audio or message effect.
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ class FileSwitchResult:
     status: int
     music_active_path: bool
     mode_cell_written: int | None
-    shared_flag_cleared: bool
+    shared_control_byte_value: int | None
+    idle_fields_cleared: bool
     resume_position_copied: bool
     play_called_with: int | None
     advance_calls: int
@@ -58,7 +59,7 @@ def mengine_file_switch(
 
     if not callees.stop_succeeded or not callees.engine_ready:
         return FileSwitchResult(
-            STATUS_STOP_OR_READY_FAILED, False, None, False, False, None, 0
+            STATUS_STOP_OR_READY_FAILED, False, None, None, False, False, None, 0
         )
 
     advance_calls = 1
@@ -67,7 +68,7 @@ def mengine_file_switch(
     if not callees.advance_succeeded:
         if switch_mode != SWITCH_MODE_END_OF_TRACK:
             return FileSwitchResult(
-                STATUS_ADVANCE_FAILED, False, None, False, False, None, advance_calls
+                STATUS_ADVANCE_FAILED, False, None, None, False, False, None, advance_calls
             )
 
         if requested_mode != 2:
@@ -76,14 +77,15 @@ def mengine_file_switch(
         mode = SWITCH_MODE_END_OF_TRACK
 
     if music_active:
-        shared_flag_cleared = not callees.idle_check_true
+        idle_fields_cleared = not callees.idle_check_true
         resume_position_copied = mode == PLAY_MODE_RESUME_COPY
 
         return FileSwitchResult(
             STATUS_OK,
             True,
             mode,
-            shared_flag_cleared,
+            0,
+            idle_fields_cleared,
             resume_position_copied,
             None,
             advance_calls,
@@ -99,7 +101,7 @@ def mengine_file_switch(
             status = STATUS_PLAY_FAILED
 
     return FileSwitchResult(
-        status, False, None, False, False, play_called_with, advance_calls
+        status, False, None, 1, False, False, play_called_with, advance_calls
     )
 
 

@@ -134,23 +134,36 @@ would be speculation. The resident call with selector `0x1c` in `mmm_bp` and
 the `mmm_mp` command byte `0x1c` are separate interfaces and are not treated as
 equivalent based on the numeric value alone.
 
-## MEngine transition handler `FUN_60191368` (static decompile, 2026-12-01)
+## MEngine transition handler `FUN_60191368` (MIPS16 p-code, 2026-12-02)
 
 The poller's `*0xbfc117a8` pointer resolves to `FUN_60191368(a, b, c)` in
-`mengine.ap` (bank `0x60190d00`). The poller calls it as `(0, 4, x)`. Static
-decompile (VERIFIED from the decompile text, not run in p-code):
+`mengine.ap` (bank `0x60190d00`). The poller calls it as `(0, 4, x)`. The
+hash-pinned `tools/ghidra/run_mengine_file_switch_probe.sh` executes the real
+MIPS16 body for nine decision cases. Stop, readiness, advance, idle, and
+`_play` callees return scripted values; those services are synthetic. The
+probe also records the stop-helper argument as `0x78` for every tested input.
 
 * It calls a stop helper (`FUN_601910b0`, which issues engine calls with
   selectors `0x20`, `0x16`, `0x1a` and `0x12` through the resident entry
   `0xbfc11cc5` on the handle at `0x9fc15c0c`), then `FUN_60150e18` and
   `FUN_601911b4(b)`, which selects the next track record in the playlist
   structure at `0x9fc15cb0` (`+0x8e` index wraps to 1 at `+0x8c`).
-* The final branch depends on the byte at `0x9fc1a1c8 + 2`:
+* After successful stop/readiness and accepted track-advance handling, the
+  final branch depends on the byte at `0x9fc1a1c8 + 2`:
   * equal to 1: it clears `0x9fc15c88 + 0x12`, stores the requested mode `c`
     (or 4) into the cell `0x9fc15ec4`, and for mode 3 copies `+0x14` to `+8`.
-    It does not call `_play` (`0x60190eed`).
+    It does not call `_play` (`0x60190eed`). If the idle check is false, it
+    also clears `0x9fc15c0b` and byte `+3` through the pointer at
+    `0x9fc15ecc`.
   * otherwise: it sets `0x9fc15c88 + 0x12 = 1` and calls `_play` unless the
     mode is 4.
+* Stop/readiness failure returns status 1 without changing the shared control
+  byte. Advance failure outside mode 4 returns status 2 before that byte is
+  changed. Once the function reaches the final branch, the byte is set to 0
+  for the active path or 1 for the inactive path, even if `_play` later fails.
+* The probe initializes the indirect idle-state pointer and its target as
+  synthetic RAM. Its values and the helper outcomes are test inputs, not
+  observed device state.
 * No send or post call to `music.ap` appears in this function.
 * A byte search of every module in `analysis/community/fw` finds the address
   `0x9fc15ec4` only in `mengine.ap`; `music.ap` does not reference it.

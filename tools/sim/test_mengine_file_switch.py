@@ -30,12 +30,14 @@ class MengineFileSwitchTests(unittest.TestCase):
 
             self.assertEqual(result.status, STATUS_STOP_OR_READY_FAILED)
             self.assertEqual(result.advance_calls, 0)
+            self.assertIsNone(result.shared_control_byte_value)
 
     def test_advance_failure_outside_end_of_track_returns_two(self) -> None:
         result = mengine_file_switch(1, 0, False, callees(advance_succeeded=False))
 
         self.assertEqual(result.status, STATUS_ADVANCE_FAILED)
         self.assertIsNone(result.play_called_with)
+        self.assertIsNone(result.shared_control_byte_value)
 
     def test_end_of_track_advance_failure_forces_mode_four(self) -> None:
         result = mengine_file_switch(4, 0, True, callees(advance_succeeded=False))
@@ -55,13 +57,28 @@ class MengineFileSwitchTests(unittest.TestCase):
         self.assertEqual(result.status, STATUS_OK)
         self.assertTrue(result.music_active_path)
         self.assertEqual(result.mode_cell_written, 3)
+        self.assertEqual(result.shared_control_byte_value, 0)
+        self.assertFalse(result.idle_fields_cleared)
         self.assertTrue(result.resume_position_copied)
         self.assertIsNone(result.play_called_with)
 
-    def test_idle_check_false_clears_shared_flag(self) -> None:
-        result = mengine_file_switch(4, 0, True, callees(idle_check_true=False))
+    def test_idle_check_false_clears_idle_fields_and_shared_control_byte(self) -> None:
+        result = mengine_file_switch(
+            4,
+            0,
+            True,
+            callees(idle_check_true=False),
+        )
 
-        self.assertTrue(result.shared_flag_cleared)
+        self.assertEqual(result.shared_control_byte_value, 0)
+        self.assertTrue(result.idle_fields_cleared)
+
+    def test_inactive_path_sets_shared_control_byte_even_if_play_fails(self) -> None:
+        result = mengine_file_switch(1, 0, False, callees(play_succeeded=False))
+
+        self.assertEqual(result.status, STATUS_PLAY_FAILED)
+        self.assertEqual(result.shared_control_byte_value, 1)
+        self.assertFalse(result.idle_fields_cleared)
 
     def test_music_inactive_plays_unless_mode_four(self) -> None:
         played = mengine_file_switch(1, 0, False, callees())
