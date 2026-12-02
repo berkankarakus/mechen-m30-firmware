@@ -25,6 +25,7 @@ public class RunConfigBootFlagProbe extends GhidraScript {
     private static final int RAM_SIZE = 0x4000;
     private static final long FLAG_RAM = 0x9fc155d0L;
     private static final long APP_RECORD_RAM = 0x9fc156ecL;
+    private static final long SETTINGS_RAM = 0x9fc15654L;
     private static final long FLAG_ID = 0x2f0000L;
     private static final long APP_RECORD_ID = 0x20000L;
     private static final long READ_WRITE_CELL = 0x40054e98L;
@@ -171,6 +172,8 @@ public class RunConfigBootFlagProbe extends GhidraScript {
             record(0x14, invalidAppRecord ? 0 : 0x55ac));
         persistentRecords.put(0xd0000, new byte[0x78]);
         byte[] commonState = persistentRecords.get(0);
+        commonState[0x18] = 0;
+        commonState[0x19] = 7;
         commonState[0x23] = 1;
     }
 
@@ -361,6 +364,12 @@ public class RunConfigBootFlagProbe extends GhidraScript {
                 }
             }
             require(returned, "config initializer exceeded its step limit");
+            byte[] loadedSettings = read(emu, SETTINGS_RAM, 0x38);
+            require((loadedSettings[0x18] & 0xff) == 0
+                    && (loadedSettings[0x19] & 0xff) == 7,
+                String.format("config initializer changed stored EQ fields: +0x18=%d +0x19=%d",
+                    loadedSettings[0x18] & 0xff,
+                    loadedSettings[0x19] & 0xff));
             long flag = le32(read(emu, FLAG_RAM, 4), 0);
             byte[] storedFlag = persistentRecords.get((int)FLAG_ID);
             require(storedFlag != null && storedFlag.length == 4,
@@ -383,9 +392,10 @@ public class RunConfigBootFlagProbe extends GhidraScript {
                     "valid settings record unexpectedly wrote the flag record");
             }
             println(String.format(
-                "CONFIG INIT CASE variant=%s record=%s steps=%d flag-ram=0x%08x flag-record=0x%08x flag-writes=%d helper-reads=%d scalar=%d menu-config=%d fill=%d copy=%d",
+                "CONFIG INIT CASE variant=%s record=%s steps=%d eq-active=%d eq-selector=%d flag-ram=0x%08x flag-record=0x%08x flag-writes=%d helper-reads=%d scalar=%d menu-config=%d fill=%d copy=%d",
                 variant, invalidRecord ? "invalid-0x20000" : "valid-0x20000",
-                steps, flag, persistedFlag, flagRecordWrites, helperReads,
+                steps, loadedSettings[0x18] & 0xff, loadedSettings[0x19] & 0xff,
+                flag, persistedFlag, flagRecordWrites, helperReads,
                 scalarCalls, menuCalls, fillCalls, copyCalls));
             return flag;
         }
