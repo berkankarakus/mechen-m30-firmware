@@ -14,8 +14,12 @@ from m30_model import (
     FIRMWARE_EQ_ZEROED_BLOCK_CUSTOM,
     FIRMWARE_EQ_MESSAGE_ID,
     FIRMWARE_EQ_PRESETS,
+    FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET,
+    FIRMWARE_EQ_PERSISTENT_RECORD_SIZE,
+    FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET,
     FIRMWARE_EQ_Q_VALUES,
     FIRMWARE_EQ_SELECTOR_OFFSET,
+    FIRMWARE_EQ_SLIDER_DECREASE_EVENT,
     FIRMWARE_EQ_SLIDER_INCREASE_EVENT,
     ApplicationLaunchRequest,
     IndexState,
@@ -400,6 +404,85 @@ class FirmwareEqContractTests(unittest.TestCase):
 
         self.assertEqual(session.persisted_gains, (1, 0, 0, 0, 0, 0, 0))
         self.assertEqual(session.persisted_selector, 7)
+
+    def test_mainmenu_persistent_record_updates_only_verified_eq_fields(self):
+        session = FirmwareEqSliderSession((0, 0, 0, 0, 0, 0, 0))
+        session.edit(0, FIRMWARE_EQ_SLIDER_INCREASE_EVENT)
+        session.confirm()
+
+        record = bytearray([0xA5] * FIRMWARE_EQ_PERSISTENT_RECORD_SIZE)
+        record[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET] = 2
+        record[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:
+            FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7] = bytes(7)
+        original_record = bytes(record)
+
+        before_exit = session.update_persistent_record(original_record)
+        self.assertEqual(
+            before_exit[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET],
+            2,
+        )
+        self.assertEqual(
+            before_exit[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:
+                FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7],
+            bytes(7),
+        )
+
+        session.persist_on_mainmenu_exit()
+        saved_record = session.update_persistent_record(original_record)
+
+        self.assertEqual(len(saved_record), FIRMWARE_EQ_PERSISTENT_RECORD_SIZE)
+        self.assertEqual(saved_record[0x18], 0xA5)
+        self.assertEqual(
+            saved_record[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET],
+            7,
+        )
+        self.assertEqual(
+            saved_record[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:
+                FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7],
+            bytes((1, 0, 0, 0, 0, 0, 0)),
+        )
+        changed_offsets = {
+            FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET,
+            *range(FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET,
+                FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7),
+        }
+        for offset, original_value in enumerate(original_record):
+            if offset not in changed_offsets:
+                self.assertEqual(saved_record[offset], original_value)
+
+    def test_mainmenu_persistent_record_encodes_negative_custom_gains_as_bytes(self):
+        session = FirmwareEqSliderSession((0, 0, 0, 0, 0, 0, 0))
+        session.edit(3, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.edit(4, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.edit(4, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.edit(5, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.edit(5, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.edit(5, FIRMWARE_EQ_SLIDER_DECREASE_EVENT)
+        session.select_preset(4)
+        session.persist_on_mainmenu_exit()
+
+        record = bytearray(0x38)
+        record[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET] = 2
+        record[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:
+            FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7] = bytes(7)
+
+        saved_record = session.update_persistent_record(bytes(record))
+        custom_end = FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + 7
+
+        self.assertEqual(
+            saved_record[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET],
+            4,
+        )
+        self.assertEqual(
+            saved_record[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:custom_end],
+            bytes((0, 0, 0, 0xFF, 0xFE, 0xFD, 0)),
+        )
+
+    def test_mainmenu_persistent_record_rejects_unverified_record_sizes(self):
+        session = FirmwareEqSliderSession((0, 0, 0, 0, 0, 0, 0))
+
+        with self.assertRaises(ValueError):
+            session.update_persistent_record(bytes(FIRMWARE_EQ_PERSISTENT_RECORD_SIZE - 1))
 
     def test_custom_slider_boundary_does_not_submit_unchanged_values(self):
         session = FirmwareEqSliderSession((3, 0, 0, 0, 0, 0, 0))

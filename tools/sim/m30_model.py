@@ -353,6 +353,9 @@ FIRMWARE_EQ_SLIDER_INCREASE_EVENT = 0x2903
 FIRMWARE_EQ_SLIDER_DECREASE_EVENT = 0x2904
 FIRMWARE_EQ_MESSAGE_ID = 0x303
 FIRMWARE_EQ_SELECTOR_OFFSET = 0x41
+FIRMWARE_EQ_PERSISTENT_RECORD_SIZE = 0x38
+FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET = 0x19
+FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET = 0x2C
 FIRMWARE_EQ_MAINMENU_LABELS_EN: tuple[str, ...] = (
     "Off",
     "Rock",
@@ -592,6 +595,27 @@ class FirmwareEqSliderSession:
     def persist_on_mainmenu_exit(self) -> None:
         self.persisted_gains = self.custom_gains
         self.persisted_selector = self.selector
+
+    def update_persistent_record(self, record: bytes) -> bytes:
+        """Apply known EQ fields to a copy of the saved 0x38-byte record.
+
+        This models the bytes passed to the verified persistent-write call;
+        it does not perform flash I/O. Unknown fields, including +0x18, are
+        preserved from the caller's record.
+        """
+        if len(record) != FIRMWARE_EQ_PERSISTENT_RECORD_SIZE:
+            raise ValueError("mainmenu settings record must be exactly 0x38 bytes")
+
+        updated_record = bytearray(record)
+        if self.persisted_selector is not None:
+            updated_record[FIRMWARE_EQ_PERSISTENT_SELECTOR_OFFSET] = self.persisted_selector
+
+        custom_end = FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET + len(self.persisted_gains)
+        updated_record[FIRMWARE_EQ_PERSISTENT_CUSTOM_OFFSET:custom_end] = bytes(
+            gain & 0xFF for gain in self.persisted_gains
+        )
+
+        return bytes(updated_record)
 
     @staticmethod
     def _validate_custom_gains(custom_gains: Sequence[int]) -> None:
