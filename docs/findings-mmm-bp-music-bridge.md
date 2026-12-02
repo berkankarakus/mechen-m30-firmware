@@ -94,9 +94,18 @@ the caller, built from the context as `+0xd0` state, `+0xd4` error code,
 `+0xd8` = context `+0x140`, `+0xdc`/`+0xe0`/`+0xe4` = context `+0x104`/`+0x108`/
 `+0x10c`. Command `0x1d` returns `+0xd4` alone.
 
-MEngine's resident poller `FUN_bfc11504` (called by `FUN_bfc117d0`, which has no
-direct caller in the AP, so it is probably a registered callback) issues command
-`0x1c` and acts on the state word (VERIFIED decompile; names are INFERENCE):
+MEngine's resident poller `FUN_bfc11504` is reached through the MEngine task loop
+`FUN_bfc117d0`: `FUN_60051278` makes a computed call through the literal at
+`0x600513b0` to `0xbfc117d1`, and Ghidra resolves the call target to
+`FUN_bfc117d0`. That loop checks byte `0x9fc15c3e`; when it is 1, it clears the
+byte and calls `FUN_bfc11504`. `FUN_60051034`, called immediately before that
+computed callback, writes 1 to the same byte. The loop then waits for events and
+delays with kernel op `0x31`. This is a direct MEngine task/event-loop path, not
+a ROM callback hypothesis. VERIFIED static decompile and references; repeated
+poll scheduling after the initial flag clear is UNKNOWN.
+
+`FUN_bfc11504` issues command `0x1c` and acts on the state word (names are
+INFERENCE):
 
 - State 1 with the engine byte at `*0xbfc11798 == 2`: a stall counter counts
   polls in which the fourth word (a position, in milliseconds by the 11000 and
@@ -117,6 +126,25 @@ from the poller, not through `mmm_mp.al` itself. The send function
 (`*0xbfc117a8`) and the receiving side of `{0, 4, x}` were not traced here
 (UNKNOWN), and the repo's earlier `{0x304, payload 0x44}` finding is a different
 edge (UI tick to the mode-4 callback).
+
+### Poller task wiring (static MIPS16 decompile and references, 2026-12-02)
+
+The community `mengine.ap` SHA-256 is
+`b569605e9f66ef94023cf82d665ae119f6bbb7ed0c9d8f5e6c5be867ce91be49`.
+Its resident image maps file offset `0x800`, length `0x7d0`, to `0xbfc11500`,
+so `FUN_bfc117d0` and `FUN_bfc11504` are present in this AP image despite their
+`0xbfc...` addresses. `FUN_60010d30` registers task entry `FUN_60010d00` with
+kernel op `0x4a`; the task entry calls `FUN_60051278`. When SHM id 3 attaches,
+`FUN_60051278` initializes the MEngine state through `FUN_60051034`, then
+indirectly calls the resident `FUN_bfc117d0` entry. The registration probe
+verifies the task record with synthetic service results; the call chain and
+poller gates here are static, not a full task p-code run.
+
+Reproduce the address and call-site checks with `LoadAP.java` followed by
+`DumpAt.java 0x60051278,0x60051034,0xbfc117d0,0xbfc11504`,
+`DumpRefsTo.java 0x60051034,0xbfc117d0,0xbfc11504`, and
+`DumpWords.java 0xbfc11928 0xbfc1197c`. The only device/runtime claim remains
+UNKNOWN: the message queue, status services, and timing are not exercised here.
 
 ## Missing bridge
 
