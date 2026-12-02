@@ -4,6 +4,7 @@ from mengine_file_switch import (
     END_POSITION_STEP_MS,
     END_POSITION_WINDOW_MS,
     END_OF_TRACK_SWITCH_CALL,
+    EndPositionPollSequence,
     EndPositionPollResult,
     FileSwitchCallees,
     STATUS_ADVANCE_FAILED,
@@ -11,6 +12,7 @@ from mengine_file_switch import (
     STATUS_PLAY_FAILED,
     STATUS_STOP_OR_READY_FAILED,
     mengine_end_position_poll,
+    mengine_end_position_poll_sequence,
     mengine_file_switch,
 )
 
@@ -128,6 +130,58 @@ class MengineEndPositionPollTests(unittest.TestCase):
         result = mengine_end_position_poll("stock", 100_000, 100_000, 0)
 
         self.assertEqual(result, EndPositionPollResult(100_000, END_OF_TRACK_SWITCH_CALL))
+
+    def test_community_bit_clear_stays_at_end_without_transition(self):
+        result = mengine_end_position_poll_sequence(
+            "community",
+            99_000,
+            100_000,
+            0,
+            8,
+        )
+
+        self.assertEqual(
+            result,
+            EndPositionPollSequence(
+                (99_000, 99_250, 99_500, 99_750, 100_000, 100_000, 100_000, 100_000, 100_000),
+                None,
+            ),
+        )
+
+    def test_stock_transitions_on_poll_after_reaching_end(self):
+        result = mengine_end_position_poll_sequence(
+            "stock",
+            99_000,
+            100_000,
+            0,
+            8,
+        )
+
+        self.assertEqual(
+            result,
+            EndPositionPollSequence(
+                (99_000, 99_250, 99_500, 99_750, 100_000, 100_000),
+                5,
+            ),
+        )
+
+    def test_community_bit_set_transitions_immediately_in_near_end_window(self):
+        result = mengine_end_position_poll_sequence(
+            "community",
+            99_000,
+            100_000,
+            0x08,
+            8,
+        )
+
+        self.assertEqual(
+            result,
+            EndPositionPollSequence((99_000, 99_000), 1),
+        )
+
+    def test_poll_sequence_requires_positive_limit(self):
+        with self.assertRaises(ValueError):
+            mengine_end_position_poll_sequence("stock", 99_000, 100_000, 0, 0)
 
     def test_both_variants_request_transition_outside_near_end_window(self):
         position = 100_000 - END_POSITION_WINDOW_MS - 1

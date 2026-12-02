@@ -56,6 +56,14 @@ class EndPositionPollResult:
     file_switch_arguments: tuple[int, int, int] | None
 
 
+@dataclass(frozen=True)
+class EndPositionPollSequence:
+    """Repeated executions while the poller's outer gates remain satisfied."""
+
+    positions: tuple[int, ...]
+    transition_poll: int | None
+
+
 def mengine_end_position_poll(
     firmware_variant: str,
     position: int,
@@ -94,6 +102,42 @@ def mengine_end_position_poll(
     next_position = min(position + END_POSITION_STEP_MS, total_time)
 
     return EndPositionPollResult(next_position, None)
+
+
+def mengine_end_position_poll_sequence(
+    firmware_variant: str,
+    position: int,
+    total_time: int,
+    mmio_flags: int,
+    poll_limit: int,
+) -> EndPositionPollSequence:
+    """Repeat the near-end decision with unchanged status and MMIO inputs.
+
+    This intentionally models only repeated executions of the already
+    identified branch. It assumes the status, engine-state, and byte-6 gates
+    continue to pass on every poll; it does not model the task loop or the
+    file-switch callee's result.
+    """
+    if not isinstance(poll_limit, int) or poll_limit <= 0:
+        raise ValueError("poll_limit must be a positive integer")
+
+    positions = [position]
+    transition_poll = None
+
+    for poll_number in range(1, poll_limit + 1):
+        result = mengine_end_position_poll(
+            firmware_variant,
+            positions[-1],
+            total_time,
+            mmio_flags,
+        )
+        positions.append(result.position_after)
+
+        if result.file_switch_arguments is not None:
+            transition_poll = poll_number
+            break
+
+    return EndPositionPollSequence(tuple(positions), transition_poll)
 
 
 def mengine_file_switch(

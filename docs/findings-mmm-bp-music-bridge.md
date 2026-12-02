@@ -165,6 +165,15 @@ MEngine file-switch function with switch mode 4 and requested mode 0. The
 function's helper outcomes remain synthetic in its p-code probe, so the actual
 track advance is not established by this link alone.
 
+The bounded host sequence model makes one practical consequence explicit:
+if the poller's outer gates keep passing and MMIO bit `0x8` stays clear, the
+community branch advances in 250 ms steps to the exact total and then keeps
+returning that same position without calling the file-switch function. Stock
+requests `(0, 4, 0)` on the following poll. This is a branch-level prediction,
+not a device result; the MMIO bit meaning, repeated scheduling, and callee
+outcome remain unknown. `mengine_end_position_poll_sequence` exposes this
+case for bounded host-side regression checks.
+
 Reproduce the address and call-site checks with `LoadAP.java` followed by
 `DumpAt.java 0x60051278,0x60051034,0xbfc117d0,0xbfc11504`,
 `DumpRefsTo.java 0x60051034,0xbfc117d0,0xbfc11504`, and
