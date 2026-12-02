@@ -91,8 +91,13 @@ no known index call or flag literal. A main-menu event path involving message
 detection, the flash-word setter, or playlist launch has been established.
 Treat it only as a candidate for the powered-card path. A boot-time setter
 has been verified. `udisk.ap` registers a callback-style resident request for
-message `0xb0` and polls resident event codes `0xb0`/`0xb1`; the resident event
-producer and its relationship to card insertion remain unknown.
+message `0xb0` and polls resident event codes `0xb0`/`0xb1`. A hash-pinned
+p-code probe of `key.drv` export slot 6 verifies a caller-side path that
+submits `0xb0` through module `0x0f`, operation `0x18`, for input mask `0x82`
+when the synthetic operation-9 result is zero. This identifies code in the
+available driver corpus that can submit the message; it does not prove that
+this is the event observed by `udisk.ap`'s resident subscription, or that the
+path is triggered by card insertion.
 
 ### Boot-time flag writer and main-menu address reuse
 
@@ -162,12 +167,14 @@ resident routine. The report also says `udisk.ap` subscribes through
 were not accompanied by raw logs or input hashes in the report, so they are
 recorded as reported findings, not independently reproduced evidence.
 
-The same report says a scan of 12 drivers found no aligned `li ...,0xb0`
-message construction. Unaligned byte hits in `card.drv`, `uhost.drv`,
-`key.drv`, and `drv_ui.drv` were not identified as instructions or data.
-Therefore the producer remains unknown; deriving the event from hardware in
-ROM/kernel is plausible but not established. In particular, neither the
-event's meaning nor its connection to card insertion has been proven.
+The aligned-immediate scan of 12 drivers found no `li ...,0xb0` instruction;
+that negative result still holds. The caller-side producer above constructs
+the payload through a memory store, so it is not found by that scan. The
+operation-9 result, input-mask source, resident dispatch path, and relationship
+to the schematic's SD_DET/LRADC1 connection remain unresolved. In particular,
+the schematic is only a candidate physical route: the board match and the
+firmware's ADC channel mapping have not been established, so neither the
+message's meaning nor its connection to card insertion is proven.
 
 The `manager.ap` table also clarifies the application IDs in the `0x0201`
 launch messages: ID 10 is `playlist.ap`, ID 9 is `mainmenu.ap`, ID 4 is

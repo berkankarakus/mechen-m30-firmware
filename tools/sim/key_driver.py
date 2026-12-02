@@ -26,6 +26,10 @@ SPECIAL_PLAY_INPUT = 0x32
 SPECIAL_CARD_INPUT = 0x34
 SPECIAL_PLAY_KEY = 0x0C
 SPECIAL_CARD_KEY = 0x0D
+EXPORT6_STATUS_QUERY_MASK = 0x80
+EXPORT6_STATE_GATE_MASK = 0x01
+EXPORT6_MESSAGE_GATE_MASK = 0x02
+EXPORT6_MESSAGE_ID = 0x00B0
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,53 @@ class AdcClassification:
     sampled_value: int
     normalized_value: int
     override_applied: bool
+
+
+@dataclass(frozen=True)
+class KeyDriverExport6Result:
+    """Caller-visible status query and message from key.drv export slot 6."""
+
+    queried_status: bool
+    message_id: int | None
+
+
+def key_driver_export6_transition(
+    input_mask: int,
+    state_byte: int,
+    status_query_result: int,
+) -> KeyDriverExport6Result:
+    """Model the observed export-6 caller branches with an injected service result.
+
+    The p-code probe showed that input bit 7 requests a status query; input bit
+    0 requests one when the state byte is nonzero. A query result of zero plus
+    input bit 1 emits message ``0xb0``. The meaning of these inputs and the
+    synthetic status service are not modeled.
+    """
+    if not 0 <= input_mask <= 0xFF:
+        raise ValueError("export-6 input mask must fit an unsigned byte")
+
+    if not 0 <= state_byte <= 0xFF:
+        raise ValueError("export-6 state byte must fit an unsigned byte")
+
+    if not 0 <= status_query_result <= 0xFFFFFFFF:
+        raise ValueError("status query result must fit an unsigned word")
+
+    queried_status = bool(input_mask & EXPORT6_STATUS_QUERY_MASK) or (
+        bool(input_mask & EXPORT6_STATE_GATE_MASK) and state_byte != 0
+    )
+    message_id = None
+
+    if (
+        queried_status
+        and input_mask & EXPORT6_MESSAGE_GATE_MASK
+        and status_query_result == 0
+    ):
+        message_id = EXPORT6_MESSAGE_ID
+
+    return KeyDriverExport6Result(
+        queried_status=queried_status,
+        message_id=message_id,
+    )
 
 
 def classify_adc_sample(

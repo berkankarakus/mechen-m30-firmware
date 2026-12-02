@@ -4,6 +4,7 @@ from key_driver import (
     ADC_THRESHOLDS,
     KeyDriverRepeatState,
     classify_adc_sample,
+    key_driver_export6_transition,
 )
 from key_filter import KEY_DOWN, KEY_HOLD, KEY_LONG_PRESS, KEY_RELEASE
 
@@ -74,6 +75,41 @@ class KeyDriverTests(unittest.TestCase):
         self.assertEqual((play.key_code, play.event_type), (0x0C, KEY_DOWN))
         self.assertEqual((card.key_code, card.event_type), (0x0D, KEY_DOWN))
         self.assertEqual((state.previous_value, state.repeat_count), (0, 0))
+
+    def test_export6_emits_message_b0_for_observed_mask_and_zero_status(self):
+        result = key_driver_export6_transition(0x82, 0, 0)
+
+        self.assertTrue(result.queried_status)
+        self.assertEqual(result.message_id, 0x00B0)
+
+    def test_export6_suppresses_message_when_status_result_is_nonzero(self):
+        result = key_driver_export6_transition(0x82, 0, 1)
+
+        self.assertTrue(result.queried_status)
+        self.assertIsNone(result.message_id)
+
+    def test_export6_queries_status_without_emitting_message(self):
+        result = key_driver_export6_transition(0x80, 0, 0)
+
+        self.assertTrue(result.queried_status)
+        self.assertIsNone(result.message_id)
+
+    def test_export6_state_gate_requires_nonzero_state_byte(self):
+        idle_result = key_driver_export6_transition(0x01, 0, 0)
+        active_result = key_driver_export6_transition(0x01, 1, 0)
+
+        self.assertFalse(idle_result.queried_status)
+        self.assertTrue(active_result.queried_status)
+
+    def test_export6_rejects_values_outside_observed_argument_widths(self):
+        with self.assertRaises(ValueError):
+            key_driver_export6_transition(0x100, 0, 0)
+
+        with self.assertRaises(ValueError):
+            key_driver_export6_transition(0, 0x100, 0)
+
+        with self.assertRaises(ValueError):
+            key_driver_export6_transition(0, 0, 0x100000000)
 
 
 if __name__ == "__main__":

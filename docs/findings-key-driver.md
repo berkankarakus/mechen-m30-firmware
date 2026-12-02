@@ -224,6 +224,17 @@ synthetic service return 0 and 0 for returns 1, 2, `-1`, and `0xdeadbeef`.
 These are caller-side branch effects under stubbed services and synthetic
 memory, not descriptions of the unavailable resident implementation.
 
+The hash-pinned export-slot-6 probe was rerun and confirms a concrete
+caller-side producer: input mask `0x82` plus synthetic operation-9 result zero
+reaches module-`0x0f` operation `0x18` with the four-byte payload `00 b0`.
+Changing that synthetic result to one suppresses the operation-`0x18` call;
+mask `0x80` performs the status query but does not emit `0xb0`. The host model
+in `tools/sim/key_driver.py` records this tested boundary while keeping the
+mask and service result opaque. This means `key.drv` contains code that can
+submit `0xb0`; it does not establish that export slot 6 is called for SD-card
+insertion, what produces its input mask, or whether this call is the event
+observed by `udisk.ap`'s resident subscription.
+
 Reproduce with:
 
 ```sh
