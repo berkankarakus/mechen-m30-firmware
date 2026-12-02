@@ -309,10 +309,16 @@ public class RunKeyDriverOp5Probe extends GhidraScript {
                 BigInteger.ONE
             );
 
-            int valueCases = 0;
-            for (int value = 0; value <= 0xff; value++) {
-                runCase(emulator, 0x0c, value);
-                valueCases++;
+            int validIdValueCases = 0;
+            for (int keyId = 0; keyId <= 0xff; keyId++) {
+                if (stateOffset(keyId) < 0) {
+                    continue;
+                }
+
+                for (int value = 0; value <= 0xff; value++) {
+                    runCase(emulator, keyId, value);
+                    validIdValueCases++;
+                }
             }
 
             int idCases = 0;
@@ -321,8 +327,8 @@ public class RunKeyDriverOp5Probe extends GhidraScript {
                 idCases++;
             }
 
-            println("KEY DRIVER OP5 P-CODE PASS cases=" + (valueCases + idCases)
-                + " valid-id-value-cases=" + valueCases
+            println("KEY DRIVER OP5 P-CODE PASS cases=" + (validIdValueCases + idCases)
+                + " valid-id-value-cases=" + validIdValueCases
                 + " id-scan-cases=" + idCases
                 + " synthetic=kernel-services,ram,mmio,far-bank-alias"
                 + " device-meaning=unknown");

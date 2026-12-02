@@ -34,7 +34,7 @@ if ! JAVA_HOME="$JAVA_HOME_OVERRIDE" \
   exit 1
 fi
 
-if ! grep -Fq 'KEY DRIVER OP5 P-CODE PASS cases=512' "$WORK/run.log"; then
+if ! grep -Fq 'KEY DRIVER OP5 P-CODE PASS cases=1792 valid-id-value-cases=1536 id-scan-cases=256' "$WORK/run.log"; then
   cat "$WORK/run.log" >&2
   echo "key driver op5 probe did not report PASS" >&2
   exit 1
