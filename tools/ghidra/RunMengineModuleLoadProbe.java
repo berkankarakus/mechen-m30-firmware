@@ -107,6 +107,11 @@ public class RunMengineModuleLoadProbe extends GhidraScript {
             | ((kernelPointer[3] & 0xffL) << 24);
         require(pointer == (MODULE_KERNEL_STUB | 1L),
             String.format("module-load call target changed: 0x%08x", pointer));
+
+        long stubWord = currentProgram.getMemory().getInt(address(MODULE_KERNEL_STUB))
+            & 0xffffffffL;
+        require(stubWord == 0xe8056b0fL,
+            String.format("module-load import is not li v1,0x0f; break 0: %08x", stubWord));
     }
 
     @Override
@@ -179,6 +184,7 @@ public class RunMengineModuleLoadProbe extends GhidraScript {
             String expected = "resident-stub-request(a0=6005114c:mmm_mp.al,a1=00000001,a2=00000000,a3=02)";
             require(calls.contains(expected), "mmm_mp module-load call not observed: " + calls);
             println("MENGINE MODULE LOAD P-CODE PASS " + expected);
+            println("MENGINE MODULE LOAD STUB slot=0x0f break=0; a3=0x02 (dispatch-index meaning inferred)");
             println("MENGINE MODULE LOAD SYNTHETIC " + calls);
         }
         finally {

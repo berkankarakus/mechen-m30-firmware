@@ -40,4 +40,4 @@ if ! grep -Fq 'MENGINE MODULE LOAD P-CODE PASS' "$WORK/run.log"; then
   exit 1
 fi
 
-grep -E 'MENGINE MODULE LOAD (P-CODE PASS|SYNTHETIC)' "$WORK/run.log"
+grep -E 'MENGINE MODULE LOAD (P-CODE PASS|STUB|SYNTHETIC)' "$WORK/run.log"
