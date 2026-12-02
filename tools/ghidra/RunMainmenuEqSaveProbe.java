@@ -20,6 +20,8 @@ public class RunMainmenuEqSaveProbe extends GhidraScript {
     private static final long RAM = 0x9fc15000L;
     private static final int RAM_SIZE = 0x8000;
     private static final long SETTINGS = 0x9fc155f4L;
+    private static final int ACTIVE_FLAG_OFFSET = 0x18;
+    private static final int EQ_SELECTOR_OFFSET = 0x19;
     private static final long MENU = 0x9fc155d0L;
     private static final long SAVE_STUB = 0xbfc16918L;
     private static final long SAVE_ENABLE = 0x9fc15400L;
@@ -88,15 +90,19 @@ public class RunMainmenuEqSaveProbe extends GhidraScript {
                     pc, base, recordId, length));
 
             byte[] saved = emulator.readMemory(address(base), length);
-            require((saved[0x19] & 0xff) == settingsSelector,
+            require((saved[ACTIVE_FLAG_OFFSET] & 0xff) == 1,
+                String.format("saved EQ active flag changed expected=1 actual=%d",
+                    saved[ACTIVE_FLAG_OFFSET] & 0xff));
+            require((saved[EQ_SELECTOR_OFFSET] & 0xff) == settingsSelector,
                 String.format("saved EQ selector mismatch expected=%d actual=%d",
-                    settingsSelector, saved[0x19] & 0xff));
+                    settingsSelector, saved[EQ_SELECTOR_OFFSET] & 0xff));
             require(Arrays.equals(Arrays.copyOfRange(saved, 0x2c, 0x33),
                     new byte[] {1, 2, 3, 4, 5, 6, 7}),
                 "saved Custom EQ bytes differ from the seeded block");
             writes.add(String.format(
-                "settings:id=0,len=0x38,selector=%d,custom=01020304050607,stub=%08x",
-                saved[0x19] & 0xff,
+                "settings:id=0,len=0x38,active=%d,selector=%d,custom=01020304050607,stub=%08x",
+                saved[ACTIVE_FLAG_OFFSET] & 0xff,
+                saved[EQ_SELECTOR_OFFSET] & 0xff,
                 pc));
         }
 
@@ -125,7 +131,8 @@ public class RunMainmenuEqSaveProbe extends GhidraScript {
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             emulator.writeMemory(address(RAM), new byte[RAM_SIZE]);
             writeByte(emulator, SAVE_ENABLE, 1);
-            writeByte(emulator, SETTINGS + 0x19, selector);
+            writeByte(emulator, SETTINGS + ACTIVE_FLAG_OFFSET, 1);
+            writeByte(emulator, SETTINGS + EQ_SELECTOR_OFFSET, selector);
             emulator.writeMemory(address(SETTINGS + 0x2c),
                 new byte[] {1, 2, 3, 4, 5, 6, 7});
             emulator.writeRegister("sp", RAM + RAM_SIZE - 0x100);
@@ -169,7 +176,7 @@ public class RunMainmenuEqSaveProbe extends GhidraScript {
             require(writes.size() == 2
                     && writes.get(0).startsWith("menu:id=0x10000,len=0x22")
                     && writes.get(1).startsWith(String.format(
-                        "settings:id=0,len=0x38,selector=%d,custom=01020304050607", selector)),
+                        "settings:id=0,len=0x38,active=1,selector=%d,custom=01020304050607", selector)),
                 "unexpected persistent write sequence: " + writes);
             println(String.format("MAINMENU EQ SAVE CASE selector=%d PASS writes=%s",
                 selector, writes));
