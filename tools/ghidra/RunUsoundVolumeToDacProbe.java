@@ -98,6 +98,10 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
             return 0x3f;
         }
 
+        if (rawVolume == 0xfff1) {
+            return 0;
+        }
+
         throw new IllegalArgumentException("unexpected raw volume case");
     }
 
@@ -112,6 +116,10 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
 
         if (rawVolume == 0xfff0) {
             return 0x20;
+        }
+
+        if (rawVolume == 0xfff1) {
+            return 100;
         }
 
         throw new IllegalArgumentException("unexpected raw volume case");
@@ -327,6 +335,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
         runCase(0xe3a0, true, 1);
         runCase(0xf1c8, true, 1);
         runCase(0xfff0, true, 1);
-        println("USOUND VOLUME ROUTE P-CODE PASS cases=4 synthetic=pre-poll-init-skip,module5-state,key-poll,unmapped-externals boundary=drv_dac-op1");
+        runCase(0xfff1, true, 1);
+        println("USOUND VOLUME ROUTE P-CODE PASS cases=5 synthetic=pre-poll-init-skip,module5-state,key-poll,unmapped-externals boundary=drv_dac-op1");
     }
 }

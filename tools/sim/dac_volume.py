@@ -18,6 +18,12 @@ Provenance (static decompile plus MIPS16 p-code, 2026-12-01):
   The mode and volume bytes live at offsets ``+0x17`` and ``+6`` of the shared
   RAM structure at ``0x9fc1a1c8``; what writes them, and the product meaning of
   mode 1 and 2, are not established.
+* ``usound_volume_calls`` follows ``usound.ap`` ``FUN_400950c0`` (MIPS16
+  p-code, 2026-12-03; SHA-256
+  ``e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf``).
+  The synthetic module-5 state supplies the changed flag and raw value; the
+  mode-1 conversion helper is mapped firmware code. The probe stops at the
+  ``drv_dac`` operation-1 boundary. DAC electrical effects remain unknown.
 """
 
 from __future__ import annotations
@@ -34,6 +40,10 @@ AMPLIFIER_VOLUME_REGISTER = 2
 AMPLIFIER_MUTE_VALUE = 0xC0
 PERCENT_MULTIPLIER = 0x51EB851F
 PERCENT_SHIFT = 0x25
+USOUND_VOLUME_MIN = 0xE3A0
+USOUND_VOLUME_MAX = 0xFFF0
+USOUND_VOLUME_MULTIPLIER = 0x487EDE05
+USOUND_VOLUME_SHIFT = 0x25
 
 OP_STAGE_ONE = 2
 OP_PERCENT = 3
@@ -123,3 +133,60 @@ def mengine_volume_calls(mode: int, volume: int) -> tuple[DacCall, ...]:
         percent = volume
 
     return (DacCall(OP_PERCENT, percent), DacCall(OP_STAGE_ONE, volume))
+
+
+def usound_volume_level(raw_volume: int) -> int:
+    """Convert USOUND's raw volume word to the observed in-range level."""
+    if type(raw_volume) is not int or not 0 <= raw_volume <= 0xFFFFFFFF:
+        raise ValueError("raw_volume must fit an unsigned word")
+
+    if raw_volume < USOUND_VOLUME_MIN:
+        return 0
+
+    if raw_volume > USOUND_VOLUME_MAX:
+        return 100
+
+    level = ((raw_volume - USOUND_VOLUME_MIN) >> 1) * USOUND_VOLUME_MULTIPLIER
+    level >>= USOUND_VOLUME_SHIFT
+
+    return min(level, 100)
+
+
+def _usound_mode_one_dac_value(level: int) -> int:
+    """Apply the mapped USOUND helper ``FUN_48694a34(100, level)``."""
+    _byte(level, "level")
+    if level > 100:
+        raise ValueError("level must be at most 100")
+
+    if level > 33:
+        return ((100 - level) * 3) & 0xFF
+
+    numerator = (0xFF - (0xFF // (100 >> 1)) * level) * 2
+
+    return numerator // 3
+
+
+def usound_volume_calls(
+    raw_volume: int,
+    *,
+    changed: bool,
+    mode: int,
+) -> tuple[DacCall, ...]:
+    """Model USOUND's observed direct ``drv_dac`` call for mode 1.
+
+    Unchanged state produces no direct DAC call. For changed states with any
+    other mode, firmware calls a separate helper whose effects are not modeled.
+    """
+    if type(changed) is not bool:
+        raise ValueError("changed must be a bool")
+
+    _byte(mode, "mode")
+    level = usound_volume_level(raw_volume)
+
+    if not changed:
+        return ()
+
+    if mode != 1:
+        raise NotImplementedError("USOUND non-mode-one volume helper is not modeled")
+
+    return (DacCall(OP_BOTH, _usound_mode_one_dac_value(level)),)

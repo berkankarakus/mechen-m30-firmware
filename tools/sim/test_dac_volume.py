@@ -5,10 +5,13 @@ from pathlib import Path
 from dac_volume import (
     DacCall,
     I2cWrite,
+    OP_BOTH,
     dac_op1_writes,
     dac_op2_writes,
     dac_op3_writes,
     mengine_volume_calls,
+    usound_volume_calls,
+    usound_volume_level,
 )
 
 
@@ -114,6 +117,42 @@ class MengineVolumeTests(unittest.TestCase):
                 mengine_volume_calls(mode, 25),
                 (DacCall(3, 25), DacCall(2, 25)),
             )
+
+
+class UsoundVolumeTests(unittest.TestCase):
+    def test_raw_volume_words_map_to_the_observed_level_values(self):
+        self.assertEqual(usound_volume_level(0xE3A0), 0)
+        self.assertEqual(usound_volume_level(0xF1C8), 0x10)
+        self.assertEqual(usound_volume_level(0xFFF0), 0x20)
+
+    def test_raw_volume_values_outside_the_firmware_range_use_clamps(self):
+        self.assertEqual(usound_volume_level(0xE39F), 0)
+        self.assertEqual(usound_volume_level(0xFFF1), 100)
+        self.assertEqual(
+            usound_volume_calls(0xFFF1, changed=True, mode=1),
+            (DacCall(OP_BOTH, 0),),
+        )
+
+    def test_changed_mode_one_volume_becomes_driver_op_one_call(self):
+        self.assertEqual(
+            usound_volume_calls(0xE3A0, changed=True, mode=1),
+            (DacCall(OP_BOTH, 0xAA),),
+        )
+        self.assertEqual(
+            usound_volume_calls(0xF1C8, changed=True, mode=1),
+            (DacCall(OP_BOTH, 0x74),),
+        )
+        self.assertEqual(
+            usound_volume_calls(0xFFF0, changed=True, mode=1),
+            (DacCall(OP_BOTH, 0x3F),),
+        )
+
+    def test_unchanged_volume_does_not_call_the_dac(self):
+        self.assertEqual(usound_volume_calls(0xE3A0, changed=False, mode=0), ())
+
+    def test_non_mode_one_changed_volume_remains_unmodeled(self):
+        with self.assertRaises(NotImplementedError):
+            usound_volume_calls(0xF1C8, changed=True, mode=0)
 
 
 class DriverIdentityTests(unittest.TestCase):

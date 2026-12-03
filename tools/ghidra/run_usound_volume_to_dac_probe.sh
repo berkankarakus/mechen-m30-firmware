@@ -41,7 +41,8 @@ for marker in \
   'USOUND VOLUME ROUTE raw=0xe3a0 changed=1' \
   'USOUND VOLUME ROUTE raw=0xf1c8 changed=1' \
   'USOUND VOLUME ROUTE raw=0xfff0 changed=1' \
-  'USOUND VOLUME ROUTE P-CODE PASS cases=4'; do
+  'USOUND VOLUME ROUTE raw=0xfff1 changed=1' \
+  'USOUND VOLUME ROUTE P-CODE PASS cases=5'; do
   if ! grep -q "$marker" "$WORK/run.log"; then
     echo "missing Ghidra output marker: $marker" >&2
     cat "$WORK/run.log" >&2
