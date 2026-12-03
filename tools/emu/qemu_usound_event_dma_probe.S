@@ -146,6 +146,104 @@ verify_dma_ring:
 	addiu	$t3, $t3, -1
 	bnez	$t3, verify_dma_ring
 	 nop
+
+	/* Repeat the same event path with the firmware's 24-bit expansion mode. */
+	lui	$t0, 0x8006
+	sw	$zero, 0($t0)		/* producer status */
+	sw	$zero, 4($t0)		/* stop flag */
+	sb	$zero, 0x10($t0)	/* local format flag */
+	sb	$zero, 0x24($t0)	/* DMA ready */
+	sb	$zero, 0x28($t0)	/* producer reset */
+	sw	$zero, 0x18($t0)	/* write offset */
+	sw	$zero, 0x20($t0)	/* queued byte count */
+	lui	$t1, 0x8006
+	ori	$t1, $t1, 0x2000
+	li	$t2, 1
+	sb	$t2, 0x20($t1)	/* shared format flag: expand each 3-byte sample */
+	lui	$t1, 0x8006
+	ori	$t1, $t1, 0x7000
+	sw	$zero, 0($t1)		/* synthetic word-port gate */
+	li	$t2, 0x11111111
+	sw	$t2, 4($t1)		/* synthetic USB data-port reads */
+	sw	$zero, 8($t1)		/* synthetic alternate port */
+	lui	$t0, 0x8006
+	ori	$t0, $t0, 0x4000
+	sw	$zero, 0x40($t0)	/* channel control */
+	sw	$zero, 0x44($t0)	/* DMA ring address */
+	sw	$zero, 0x54($t0)	/* DMA size */
+	lui	$t0, 0x8006
+	ori	$t0, $t0, 0xf000
+	li	$t1, 74
+	sw	$t1, 0x10($t0)
+expanded_event_loop:
+	lui	$t0, 0x8006
+	ori	$t0, $t0, 0x6000
+	li	$t1, 2
+	sb	$t1, 0($t0)
+	lui	$t0, 0x8006
+	sw	$zero, 0($t0)
+	li	$t1, 0xc0
+	sb	$t1, 0x08($t0)		/* 192 input bytes */
+	sb	$zero, 0x09($t0)
+	jalx	0x8fc31114
+	 nop
+	lui	$t0, 0x8006
+	ori	$t0, $t0, 0xf000
+	lw	$t1, 0x10($t0)
+	addiu	$t1, $t1, -1
+	sw	$t1, 0x10($t0)
+	bnez	$t1, expanded_event_loop
+	 nop
+
+	lui	$t0, 0x8006
+	lw	$t1, 0x18($t0)
+	li	$t2, 0x4a00
+	bne	$t1, $t2, fail_expanded_offset
+	 nop
+	lw	$t1, 0x20($t0)
+	bne	$t1, $t2, fail_expanded_available
+	 nop
+	lbu	$t1, 0x24($t0)
+	li	$t2, 1
+	bne	$t1, $t2, fail_expanded_ready
+	 nop
+	lui	$t0, 0x8006
+	ori	$t0, $t0, 0x4000
+	lw	$t1, 0x40($t0)
+	li	$t2, 0x8b03
+	bne	$t1, $t2, fail_expanded_dma_control
+	 nop
+	lw	$t1, 0x44($t0)
+	li	$t2, 0x80081000
+	bne	$t1, $t2, fail_dma_address
+	 nop
+	lw	$t1, 0x54($t0)
+	li	$t2, 0x1b90
+	bne	$t1, $t2, fail_expanded_dma_size
+	 nop
+
+	/* Each three input bytes become 00 11 11 11 in real producer code. */
+	lui	$t0, 0x8008
+	ori	$t0, $t0, 0x1000
+	li	$t3, 0x4a00
+verify_expanded_dma_ring:
+	lbu	$t1, 0($t0)
+	bnez	$t1, fail_producer_data
+	 nop
+	li	$t2, 0x11
+	lbu	$t1, 1($t0)
+	bne	$t1, $t2, fail_producer_data
+	 nop
+	lbu	$t1, 2($t0)
+	bne	$t1, $t2, fail_producer_data
+	 nop
+	lbu	$t1, 3($t0)
+	bne	$t1, $t2, fail_producer_data
+	 nop
+	addiu	$t0, $t0, 4
+	addiu	$t3, $t3, -4
+	bnez	$t3, verify_expanded_dma_ring
+	 nop
 	la	$a0, pass_text
 	jal	puts
 	 nop
@@ -194,6 +292,26 @@ fail_producer_data:
 	or	$a0, $s3, $zero
 	jal	print_hex32
 	 nop
+	b	fail
+	 nop
+fail_expanded_offset:
+	la	$a0, expanded_offset_text
+	b	fail
+	 nop
+fail_expanded_available:
+	la	$a0, expanded_available_text
+	b	fail
+	 nop
+fail_expanded_ready:
+	la	$a0, expanded_ready_text
+	b	fail
+	 nop
+fail_expanded_dma_control:
+	la	$a0, expanded_dma_control_text
+	b	fail
+	 nop
+fail_expanded_dma_size:
+	la	$a0, expanded_dma_size_text
 	b	fail
 	 nop
 fail:
@@ -264,7 +382,7 @@ usound_callback_stub:
 
 	.section .rodata
 pass_text:
-	.asciz	"REAL USOUND EVENT-DMA PASS synthetic_events=74 producer_bytes=0x3780 dma_threshold=0x3720 dma_ring=0x80081000 usb_staging=0x80068000 word_port=real-code-ram-backed mmio=ram dma_effect=unmodeled\r\n"
+	.asciz	"REAL USOUND EVENT-DMA PASS synthetic_events=74x2 producer_bytes=direct:0x3780,expanded:0x4a00 dma_threshold=direct:0x3720,expanded:0x1b90 dma_ring=0x80081000 usb_staging=0x80068000 word_port=real-code-ram-backed mmio=ram dma_effect=unmodeled\r\n"
 debug_offset_text:
 	.asciz	"write_offset=0x"
 debug_available_text:
@@ -285,6 +403,16 @@ dma_size_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL dma-size\r\n"
 producer_data_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL producer-ring-data\r\n"
+expanded_offset_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL expanded-write-offset\r\n"
+expanded_available_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL expanded-available-count\r\n"
+expanded_ready_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL expanded-ready-latch\r\n"
+expanded_dma_control_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL expanded-dma-control\r\n"
+expanded_dma_size_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL expanded-dma-size\r\n"
 mismatch_address_text:
 	.asciz	"mismatch address=0x"
 mismatch_value_text:
