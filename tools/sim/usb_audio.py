@@ -48,6 +48,8 @@ class UsbAudioDescriptorPatch:
     configuration_descriptor: bytes
     string_descriptors: tuple[tuple[int, bytes], ...]
     sample_rate_hz: int
+    sample_width_bits: int
+    packet_bytes: int
 
     def string_descriptor(self, index: int) -> bytes:
         for descriptor_index, descriptor in self.string_descriptors:
@@ -69,14 +71,23 @@ class UsbAudioContract:
     packet_bytes: int = 200
     hid_in_endpoint: int = 0x82
 
+    @classmethod
+    def from_descriptor_patch(
+        cls,
+        descriptor_patch: UsbAudioDescriptorPatch,
+    ) -> "UsbAudioContract":
+        return cls(
+            sample_width_bits=descriptor_patch.sample_width_bits,
+            sample_rate_hz=descriptor_patch.sample_rate_hz,
+            packet_bytes=descriptor_patch.packet_bytes,
+        )
+
     @property
     def frame_bytes(self) -> int:
         return self.channels * (self.sample_width_bits // 8)
 
     @property
     def frames_per_packet(self) -> int:
-        if self.packet_bytes % self.frame_bytes:
-            raise ValueError("descriptor packet is not frame-aligned")
         return self.packet_bytes // self.frame_bytes
 
     def accepts_sample_rate(self, rate_hz: int) -> bool:
@@ -246,6 +257,8 @@ def patch_usound_descriptors(
             CONFIG_ENDPOINT_PACKET_OFFSET : CONFIG_ENDPOINT_PACKET_OFFSET + 2
         ] = bytes((0x20, 0x03))
         sample_rate_hz = 96_000
+        sample_width_bits = 24
+        packet_bytes = 0x0320
 
     else:
         configuration[CONFIG_AUDIO_SUBFRAME_OFFSET] = 2
@@ -257,6 +270,8 @@ def patch_usound_descriptors(
             CONFIG_ENDPOINT_PACKET_OFFSET : CONFIG_ENDPOINT_PACKET_OFFSET + 2
         ] = bytes((0xC8, 0x00))
         sample_rate_hz = 48_000
+        sample_width_bits = 16
+        packet_bytes = 0x00C8
 
     strings = (
         (
@@ -292,6 +307,8 @@ def patch_usound_descriptors(
         bytes(configuration),
         strings,
         sample_rate_hz,
+        sample_width_bits,
+        packet_bytes,
     )
 
 

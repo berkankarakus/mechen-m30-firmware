@@ -48,6 +48,25 @@ class UsbAudioContractTests(unittest.TestCase):
         self.assertEqual(self.contract.frames_per_packet, 50)
         self.assertEqual(self.contract.validate_packet(bytes(200)), 50)
 
+    def test_descriptor_patch_builds_a_24_bit_96_khz_contract(self) -> None:
+        config_items = make_config_items()
+        config_items[0x115] = bytes((1,))
+        descriptor_patch = patch_usound_descriptors(
+            make_device_descriptor(),
+            make_configuration_descriptor(),
+            config_items,
+        )
+
+        contract = UsbAudioContract.from_descriptor_patch(descriptor_patch)
+
+        self.assertEqual(contract.sample_width_bits, 24)
+        self.assertEqual(contract.sample_rate_hz, 96_000)
+        self.assertEqual(contract.packet_bytes, 800)
+        self.assertEqual(contract.frames_per_packet, 133)
+        self.assertEqual(contract.validate_packet(bytes(798)), 133)
+        with self.assertRaises(ValueError):
+            contract.validate_packet(bytes(800))
+
     def test_packet_capacity_accepts_short_complete_frames(self) -> None:
         self.assertEqual(self.contract.validate_packet(bytes()), 0)
         self.assertEqual(self.contract.validate_packet(bytes(196)), 49)
