@@ -13,7 +13,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Trace USOUND's real volume-change poll into the DAC driver boundary. */
+/** Trace USOUND's real volume-change poll, recording both helper branches. */
 public class RunUsoundVolumeToDacProbe extends GhidraScript {
     private static final long ENTRY = 0x400950c0L;
     private static final long STOP = 0x700300L;
@@ -29,6 +29,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
     private static final long KEY_POLL = 0x40094cccL;
     private static final long PRE_POLL_INIT_CALL = 0x400950eaL;
     private static final long VOLUME_SYNC_HELPER_CALL = 0x4009516eL;
+    private static final long ALTERNATE_VOLUME_HELPER_ENTRY = 0x486d4600L;
     private static final long SYNTHETIC_CALLBACK = 0x40054d4cL;
     private static final String EXPECTED_SHA256 =
         "e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf";
@@ -130,6 +131,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
         List<String> dacCalls = new ArrayList<>();
         List<String> moduleCalls = new ArrayList<>();
         List<String> helperCalls = new ArrayList<>();
+        List<String> alternateHelperCalls = new ArrayList<>();
         List<Long> helperLevels = new ArrayList<>();
         int stateReads = 0;
         int clearCalls = 0;
@@ -200,6 +202,16 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                     helperLevels.add(helperLevel);
                     require(helperMaximum == 100 && helperOperation == 6,
                         "unexpected call arguments to the mapped volume helper");
+                }
+
+                if (pc == ALTERNATE_VOLUME_HELPER_ENTRY) {
+                    alternateHelperCalls.add(String.format(
+                        "a0=%08x,a1=%08x,a2=%08x,a3=%08x",
+                        register(emulator, "a0"),
+                        register(emulator, "a1"),
+                        register(emulator, "a2"),
+                        register(emulator, "a3")
+                    ));
                 }
 
                 if (pc == SYNTHETIC_CALLBACK) {
@@ -287,23 +299,33 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
             require(stateReads == 1, "expected one synthetic module-5 state read");
             require(keyPollCalls == 1, "expected one synthetic key poll");
             require(clearCalls == (changed ? 1 : 0), "unexpected change acknowledgement count");
-            require(dacCalls.isEmpty() == !changed,
+            require(dacCalls.isEmpty() == !(changed && volumeMode == 1),
                 "DAC calls did not follow the synthetic volume-change flag");
             require(helperLevels.size() == (changed && volumeMode == 1 ? 1 : 0),
                 "unexpected mapped volume helper call count");
+            require(alternateHelperCalls.size() == (changed && volumeMode != 1 ? 1 : 0),
+                "unexpected alternate volume helper call count");
             if (changed && volumeMode == 1) {
                 require(helperLevels.get(0) == expectedVolumeLevel(rawVolume),
                     "unexpected converted volume level passed to the mapped helper");
             }
 
+            if (changed && volumeMode != 1) {
+                require(helperCalls.isEmpty(), "mode-one helper was called in the alternate mode");
+                require(alternateHelperCalls.get(0).startsWith(
+                    String.format("a0=%08x,a1=00000000", expectedVolumeLevel(rawVolume))
+                ), "unexpected arguments to the alternate volume helper");
+            }
+
             println(String.format(
-                "USOUND VOLUME ROUTE raw=0x%04x changed=%d mode=%d state-reads=%d clears=%d helper=%s dac=%s synthetic-unmapped=%d",
+                "USOUND VOLUME ROUTE raw=0x%04x changed=%d mode=%d state-reads=%d clears=%d helper=%s alternate-helper=%s dac=%s synthetic-unmapped=%d",
                 rawVolume,
                 changed ? 1 : 0,
                 volumeMode,
                 stateReads,
                 clearCalls,
                 helperCalls,
+                alternateHelperCalls,
                 dacCalls,
                 syntheticExternalCalls
             ));
@@ -336,6 +358,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
         runCase(0xf1c8, true, 1);
         runCase(0xfff0, true, 1);
         runCase(0xfff1, true, 1);
-        println("USOUND VOLUME ROUTE P-CODE PASS cases=5 synthetic=pre-poll-init-skip,module5-state,key-poll,unmapped-externals boundary=drv_dac-op1");
+        runCase(0xf1c8, true, 0);
+        println("USOUND VOLUME ROUTE P-CODE PASS cases=6 synthetic=pre-poll-init-skip,module5-state,key-poll,unmapped-externals observed=alternate-helper-or-drv_dac-op1 stop=STOP-or-drv_dac-op1");
     }
 }
