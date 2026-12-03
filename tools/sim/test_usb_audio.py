@@ -1,6 +1,7 @@
 import unittest
 
 from usb_audio import UsbAudioContract, UsbAudioControlState, patch_usound_descriptors
+from dac_volume import DacCall
 
 
 def make_device_descriptor() -> bytes:
@@ -171,6 +172,33 @@ class UsbAudioContractTests(unittest.TestCase):
                 state.get_current_control(entity, selector_and_channel),
                 value,
             )
+
+    def test_set_cur_volume_maps_to_the_observed_usound_dac_call(self) -> None:
+        state = UsbAudioControlState(contract=self.contract)
+        cases = (
+            (0xE3A0, 0xAA),
+            (0xF1C8, 0x74),
+            (0xFFF0, 0x3F),
+            (0xFFF1, 0x00),
+        )
+
+        for raw_volume, expected_dac_value in cases:
+            with self.subTest(raw_volume=raw_volume):
+                state.set_current_control(
+                    0x09,
+                    0x0200,
+                    raw_volume.to_bytes(2, "little"),
+                )
+
+                self.assertEqual(
+                    state.get_usound_volume_dac_calls(changed=True, mode=1),
+                    (DacCall(1, expected_dac_value),),
+                )
+
+        self.assertEqual(
+            state.get_usound_volume_dac_calls(changed=False, mode=1),
+            (),
+        )
 
     def test_current_control_rejects_unobserved_slots_and_wrong_widths(self) -> None:
         state = UsbAudioControlState(contract=self.contract)

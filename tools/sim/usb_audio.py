@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping
 
+from dac_volume import DacCall, usound_volume_calls
+
 
 OBSERVED_CONTROL_REQUESTS = frozenset((0x21, 0x22))
 FEATURE_UNIT_RANGE_RESPONSES = {
@@ -24,6 +26,7 @@ CURRENT_CONTROL_LENGTHS = {
     (0x09, 0x0201): 2,
     (0x09, 0x0202): 2,
 }
+USOUND_VOLUME_CONTROL = (0x09, 0x0200)
 
 USB_CONFIG_ITEM_VID = 0x107
 USB_CONFIG_ITEM_PID = 0x108
@@ -217,6 +220,23 @@ class UsbAudioControlState:
             )
 
         return self.current_control_values[key]
+
+    def get_usound_volume_dac_calls(
+        self,
+        *,
+        changed: bool,
+        mode: int,
+    ) -> tuple[DacCall, ...]:
+        """Map the stored USB volume control to the observed USOUND DAC call.
+
+        The caller supplies the driver's changed flag and runtime mode because
+        the host model does not emulate module dispatch or the USB controller.
+        """
+
+        payload = self.get_current_control(*USOUND_VOLUME_CONTROL)
+        raw_volume = int.from_bytes(payload, "little")
+
+        return usound_volume_calls(raw_volume, changed=changed, mode=mode)
 
 
 def patch_usound_descriptors(
