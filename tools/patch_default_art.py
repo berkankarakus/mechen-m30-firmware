@@ -14,6 +14,9 @@ EXPECTED_RESOURCE_SHA256 = (
     "8213347c2ed4c8170062c5781397ca354278c7ded6377320dee1b35294c12ef4"
 )
 WIDTH = HEIGHT = 150
+EXPECTED_FORMAT_FLAGS = 0x0002
+ASSET_PATH = Path(__file__).resolve().parent / "assets/m30-waveform-v3-150.ppm"
+ASSET_SHA256 = "35decc2d59b41921e984a631aa5d0dcc60c55bcd0dd19ec9fb4ad3cd5e65046e"
 
 
 def rgb565(r: int, g: int, b: int) -> int:
@@ -21,29 +24,24 @@ def rgb565(r: int, g: int, b: int) -> int:
 
 
 def render() -> tuple[bytes, bytes]:
-    rgb = bytearray()
-    raw = bytearray()
-    cx = cy = 74.5
-    for y in range(HEIGHT):
-        for x in range(WIDTH):
-            d = ((x-cx)**2 + (y-cy)**2) ** 0.5
-            shade = max(0, 12 - int(d / 22))
-            color = (18 + shade, 19 + shade, 22 + shade)
-            if 52 <= d <= 54:
-                color = (120, 21, 29)
-            elif d < 52:
-                color = (25 + shade, 20 + shade // 2, 23 + shade // 2)
-            for bx, h in zip((47, 59, 71, 83, 95, 107), (12, 22, 34, 44, 29, 17)):
-                if bx <= x < bx + 6 and 75 - h // 2 <= y < 75 + h // 2:
-                    color = (230, 42, 50) if bx != 71 and bx != 83 else (255, 74, 77)
-                    break
-            if 43 <= x < 108 and y in (73, 74, 76, 77):
-                if not (58 <= x < 63 or 70 <= x < 77 or 82 <= x < 89 or 101 <= x < 106):
-                    color = (160, 29, 37)
-            pixel = rgb565(*color)
-            raw.extend(struct.pack('<H', pixel))
-            rgb.extend(color)
-    return bytes(raw), b'P6\n150 150\n255\n' + rgb
+    ppm = ASSET_PATH.read_bytes()
+    if hashlib.sha256(ppm).hexdigest() != ASSET_SHA256:
+        raise SystemExit(f"waveform asset SHA-256 mismatch: {ASSET_PATH}")
+
+    header = f"P6\n{WIDTH} {HEIGHT}\n255\n".encode("ascii")
+    if not ppm.startswith(header):
+        raise SystemExit(f"unexpected waveform PPM header: {ASSET_PATH}")
+
+    rgb = ppm[len(header) :]
+    if len(rgb) != WIDTH * HEIGHT * 3:
+        raise SystemExit(f"unexpected waveform pixel data size: {len(rgb)}")
+
+    pixels = bytearray(WIDTH * HEIGHT * 2)
+    for pixel_index in range(WIDTH * HEIGHT):
+        red, green, blue = rgb[pixel_index * 3 : pixel_index * 3 + 3]
+        struct.pack_into("<H", pixels, pixel_index * 2, rgb565(red, green, blue))
+
+    return bytes(pixels), ppm
 
 
 def patch(
@@ -52,15 +50,40 @@ def patch(
     preview: Path,
     validate_source: bool = True,
 ) -> None:
+    source_path = src.resolve()
+    destination_path = dst.resolve()
+    preview_path = preview.resolve()
+    same_file_as_source = preview.exists() and preview.samefile(src)
+    same_file_as_destination = (
+        preview.exists() and dst.exists() and preview.samefile(dst)
+    )
+    if (
+        preview_path in (source_path, destination_path)
+        or same_file_as_source
+        or same_file_as_destination
+    ):
+        raise ValueError("preview path must differ from source and patched resource paths")
+
     original = src.read_bytes()
-    off, size, fmt, _ = struct.unpack_from('<IIII', original, TABLE_OFFSET + RESOURCE * 16)
+    off, size, fmt, _ = struct.unpack_from(
+        "<IIII",
+        original,
+        TABLE_OFFSET + RESOURCE * 16,
+    )
     width = fmt >> 16
     if (
         size != EXPECTED[1]
         or width != EXPECTED[2]
         or off not in EXPECTED_RESOURCE_OFFSETS
+        or fmt & 0xFFFF != EXPECTED_FORMAT_FLAGS
     ):
-        raise SystemExit(f'unexpected missing-cover resource: {(off, size, width)!r}')
+        raise SystemExit(
+            "unexpected missing-cover resource: "
+            f"{(off, size, width, fmt & 0xFFFF)!r}"
+        )
+
+    if off + size > len(original):
+        raise SystemExit("missing-cover resource payload is outside music.sty")
 
     if validate_source:
         resource_sha256 = hashlib.sha256(original[off:off + size]).hexdigest()
