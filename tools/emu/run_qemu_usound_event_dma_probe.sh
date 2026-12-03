@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Execute the observed usound event callback through real producer/DMA code.
-# MMIO/DMA registers and external FIFO/helper behavior are synthetic RAM/shims.
+# The word-port helper is real code; its FIFO data and all MMIO/DMA registers are synthetic RAM.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -41,14 +41,14 @@ relocations = {
     0x102C: 0x80060004,  # producer stop flag
     0x1030: 0x80060008,  # USB packet length low byte
     0x1034: 0x80060009,  # USB packet length high byte
-    0x1038: 0x80068000,  # staging area; consumer ring shares this address
+    0x1038: 0x80068000,  # USB input staging area
     0x103C: stub,        # scratch fill callback
-    0x1040: stub,        # USB word-port callback
+    0x1040: 0x8FC318CD,  # real MIPS16 USB word-port helper
     0x1044: 0x80062020,  # shared format flag
     0x104C: 0x8FC30CE9,  # real MIPS16 3-to-4 helper
     0x1050: 0x8FC30CAD,  # real MIPS16 direct-copy helper
     0x1054: 0x80060018,  # producer write offset
-    0x1058: 0x80061000,  # DMA ring; distinct from 0x9fc34000 staging/consumer area
+    0x1058: 0x80081000,  # DMA ring, kept outside synthetic peripheral aliases
     0x105C: 0x80060020,  # queued byte count
     0x1060: 0x80060024,  # ready signal
     0x1064: 0x80060028,  # producer reset flag
@@ -65,7 +65,7 @@ relocations = {
     0x1378: 0x80064004,
     0x137C: 0x80064008,
     0x1380: 0x80064044,
-    0x1384: 0x80061000,
+    0x1384: 0x80081000,
     0x1388: 0x80062020,
     0x138C: 0x80064054,
     # Additional pointer pool used by FUN_bfc31390 at the threshold edge.
@@ -82,6 +82,9 @@ relocations = {
     0x12D4: 0x8006F000,
     0x12D8: 0x8006F004,
     0x12DC: 0x80064010,
+    0x194C: 0x80067000,  # word-port transfer gate
+    0x1950: 0x80067004,  # word data port
+    0x1954: 0x80067008,  # alternate data port
 }
 for offset, value in relocations.items():
     struct.pack_into("<I", segment, offset, value)

@@ -22,12 +22,18 @@ _start:
 	lui	$t1, 0x8006
 	ori	$t1, $t1, 0x2000
 	sb	$zero, 0x20($t1)	/* shared producer/DMA format flag */
+	lui	$t1, 0x8006
+	ori	$t1, $t1, 0x7000
+	sw	$zero, 0($t1)		/* synthetic word-port gate */
+	li	$t2, 0x5a5a5a5a
+	sw	$t2, 4($t1)		/* synthetic USB data-port reads */
+	sw	$zero, 8($t1)		/* synthetic alternate port */
 
-	/* Seed the staged USB input block with a recognizable byte pattern. */
+	/* Seed staging memory to expose any unexpected bypass of the word port. */
 	lui	$t1, 0x8006
 	ori	$t1, $t1, 0x8000
 	li	$t2, 0x1000
-	li	$t3, 0x5a5a5a5a
+	li	$t3, 0xa5a5a5a5
 seed_scratch:
 	sw	$t3, 0($t1)
 	addiu	$t1, $t1, 4
@@ -119,7 +125,7 @@ event_loop:
 	bne	$t1, $t2, fail_dma_control
 	 nop
 	lw	$t1, 0x44($t0)
-	li	$t2, 0x80061000
+	li	$t2, 0x80081000
 	bne	$t1, $t2, fail_dma_address
 	 nop
 	lw	$t1, 0x54($t0)
@@ -127,17 +133,18 @@ event_loop:
 	bne	$t1, $t2, fail_dma_size
 	 nop
 
-	/* Producer DMA ring is distinct from the firmware staging/consumer buffer. */
-	lui	$t0, 0x8006
+	/* Producer DMA ring is distinct from the USB input staging buffer. */
+	lui	$t0, 0x8008
 	ori	$t0, $t0, 0x1000
+	li	$t3, 0x3780
+	li	$t4, 0x5a
+verify_dma_ring:
 	lbu	$t1, 0($t0)
-	li	$t2, 0x5a
-	bne	$t1, $t2, fail_producer_data
+	bne	$t1, $t4, fail_producer_data
 	 nop
-	li	$t3, 0x377f
-addu	$t0, $t0, $t3
-	lbu	$t1, 0($t0)
-	bne	$t1, $t2, fail_producer_data
+	addiu	$t0, $t0, 1
+	addiu	$t3, $t3, -1
+	bnez	$t3, verify_dma_ring
 	 nop
 	la	$a0, pass_text
 	jal	puts
@@ -170,7 +177,23 @@ fail_dma_size:
 	b	fail
 	 nop
 fail_producer_data:
+	or	$s2, $t0, $zero
+	or	$s3, $t1, $zero
 	la	$a0, producer_data_text
+	jal	puts
+	 nop
+	la	$a0, mismatch_address_text
+	jal	puts
+	 nop
+	or	$a0, $s2, $zero
+	jal	print_hex32
+	 nop
+	la	$a0, mismatch_value_text
+	jal	puts
+	 nop
+	or	$a0, $s3, $zero
+	jal	print_hex32
+	 nop
 	b	fail
 	 nop
 fail:
@@ -241,7 +264,7 @@ usound_callback_stub:
 
 	.section .rodata
 pass_text:
-	.asciz	"REAL USOUND EVENT-DMA PASS callback=74 producer_bytes=0x3780 dma_threshold=0x3720 dma_ring=0x80061000 staging_consumer_ring=0x80068000 mmio=ram service_and_dma=unmodeled\r\n"
+	.asciz	"REAL USOUND EVENT-DMA PASS synthetic_events=74 producer_bytes=0x3780 dma_threshold=0x3720 dma_ring=0x80081000 usb_staging=0x80068000 word_port=real-code-ram-backed mmio=ram dma_effect=unmodeled\r\n"
 debug_offset_text:
 	.asciz	"write_offset=0x"
 debug_available_text:
@@ -262,6 +285,10 @@ dma_size_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL dma-size\r\n"
 producer_data_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL producer-ring-data\r\n"
+mismatch_address_text:
+	.asciz	"mismatch address=0x"
+mismatch_value_text:
+	.asciz	" value=0x"
 
 	.section .driver,"ax"
 	.align	2
