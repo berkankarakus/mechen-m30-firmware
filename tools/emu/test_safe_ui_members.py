@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from build_safe_ui_members import EXPECTED_CHANGED_MEMBERS, build
+from patch_default_art import EXPECTED_FORMAT_FLAGS
 from patch_music_controls import ICONS, TABLE_OFFSET
 from patch_upgrade_prompt import OLD, EXPECTED_COPIES
 
@@ -21,7 +22,15 @@ class SafeUiMembersTests(unittest.TestCase):
                 max(offset + size for _, offset, size, _, _ in ICONS),
             )
             music = bytearray(music_size)
-            struct.pack_into("<IIII", music, TABLE_OFFSET, 0x840, 45_000, 150 << 16, 150)
+            struct.pack_into(
+                "<IIII",
+                music,
+                TABLE_OFFSET,
+                0x840,
+                45_000,
+                150 << 16 | EXPECTED_FORMAT_FLAGS,
+                150,
+            )
             for index, offset, size, width, height in ICONS:
                 struct.pack_into(
                     "<IIII",
