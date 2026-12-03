@@ -100,6 +100,42 @@ class UsbAudioContractTests(unittest.TestCase):
                     bytes((0x80, 0xBB, 0x00)),
                 )
 
+    def test_driver_frequency_status_reports_khz_until_acknowledged(self) -> None:
+        cases = (
+            (0, 0),
+            (999, 0),
+            (1_000, 1),
+            (1_001, 1),
+            (32_000, 32),
+            (44_100, 44),
+            (48_000, 48),
+            (96_000, 96),
+            (0xFFFFFF, 16_777),
+        )
+
+        for requested_rate, expected_khz in cases:
+            with self.subTest(requested_rate=requested_rate):
+                state = UsbAudioControlState(contract=self.contract)
+                state.set_current_sample_rate(
+                    requested_rate.to_bytes(3, byteorder="little")
+                )
+
+                self.assertEqual(
+                    state.get_driver_frequency_status(),
+                    (expected_khz, True),
+                )
+
+                state.acknowledge_driver_frequency_change()
+
+                self.assertEqual(
+                    state.get_driver_frequency_status(),
+                    (expected_khz, False),
+                )
+                self.assertEqual(
+                    state.get_current_sample_rate(),
+                    bytes((0x80, 0xBB, 0x00)),
+                )
+
     def test_frequency_get_cur_uses_selected_descriptor_rate(self) -> None:
         contract = UsbAudioContract(sample_rate_hz=96_000)
         state = UsbAudioControlState(contract=contract)

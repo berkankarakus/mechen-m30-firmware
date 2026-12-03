@@ -145,6 +145,23 @@ class UsbAudioControlState:
 
         return self.contract.sample_rate_hz.to_bytes(3, "little")
 
+    def get_driver_frequency_status(self) -> tuple[int, bool]:
+        """Return the requested rate in kHz and its pending-change flag.
+
+        This models the driver's internal state snapshot, not USB GET_CUR.
+        The recovered MIPS16 code scales the stored 24-bit rate by this
+        reciprocal before placing it in the status structure.
+        """
+
+        rate_khz = (self.requested_sample_rate_hz * 0x10624DD3) >> 38
+
+        return rate_khz, self.frequency_changed
+
+    def acknowledge_driver_frequency_change(self) -> None:
+        """Clear the driver's frequency-changed byte after status handling."""
+
+        self.frequency_changed = False
+
     def get_feature_unit_range(self, request: int) -> bytes:
         """Return the fixed s16 response for GET_MIN, GET_MAX, or GET_RES.
 
