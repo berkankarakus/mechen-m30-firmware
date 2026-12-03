@@ -70,6 +70,15 @@ public class RunAuddevEqCopyProbe extends GhidraScript {
         return new byte[] { (byte)value, (byte)(value >>> 8) };
     }
 
+    private byte[] le32(long value) {
+        return new byte[] {
+            (byte)value,
+            (byte)(value >>> 8),
+            (byte)(value >>> 16),
+            (byte)(value >>> 24)
+        };
+    }
+
     private void verifyDecodedGroups(EmulatorHelper emu, byte[] input) throws Exception {
         require(input[0x0c] == 1 && input[7] == 1 && input[9] == 1
                 && input[10] == 1 && input[11] == 1 && input[13] == 1,
@@ -85,9 +94,12 @@ public class RunAuddevEqCopyProbe extends GhidraScript {
         expectBytes(emu, STATE + 0x60, new byte[] { input[0x9d], 0, 0, 0 }, "secondary gain mode");
         expectBytes(emu, STATE + 0x64, Arrays.copyOfRange(input, 0x90, 0x92), "bass value");
         expectBytes(emu, STATE + 0x68, new byte[] { input[0x92], 0, 0, 0 }, "bass mode");
-        expectBytes(emu, STATE + 0x50, Arrays.copyOfRange(input, 0xba, 0xbc), "output gain");
-        expectBytes(emu, STATE + 0x54, Arrays.copyOfRange(input, 0xbc, 0xbe), "output gain item");
-        expectBytes(emu, STATE + 0x58, Arrays.copyOfRange(input, 0xbe, 0xc0), "output gain value");
+        expectBytes(emu, STATE + 0x50, le32((short)u16(input, 0xba)),
+            "signed output gain extension");
+        expectBytes(emu, STATE + 0x54, le32(u16(input, 0xbc)),
+            "first unsigned output gain extension");
+        expectBytes(emu, STATE + 0x58, le32(u16(input, 0xbe)),
+            "second unsigned output gain extension");
     }
 
     private void verifyDisabledDrcGroup(EmulatorHelper emu, byte[] input) throws Exception {
@@ -96,6 +108,12 @@ public class RunAuddevEqCopyProbe extends GhidraScript {
         expectBytes(emu, STATE + 0x40, le16(0), "DRC group enable when disabled");
         expectBytes(emu, STATE + 0x6c, new byte[2], "disabled DRC first value");
         expectBytes(emu, STATE + 0x74, new byte[0x1c], "disabled DRC records and constants");
+        expectBytes(emu, STATE + 0x50, le32((short)u16(input, 0xba)),
+            "output gain while DRC is disabled");
+        expectBytes(emu, STATE + 0x54, le32(u16(input, 0xbc)),
+            "first unsigned output gain while DRC is disabled");
+        expectBytes(emu, STATE + 0x58, le32(u16(input, 0xbe)),
+            "second unsigned output gain while DRC is disabled");
     }
 
     private byte[] expectedBand(byte[] source, byte[] structure, String expectation) {

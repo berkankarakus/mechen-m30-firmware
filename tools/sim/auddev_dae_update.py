@@ -33,6 +33,7 @@ from dsp_model import DAE_CONFIG_BYTES, DAE_EQ_MAX_SAMPLE_RATE_HZ
 
 BAND_BYTES = 0x80
 BAND_SOURCE_OFFSET = 0x10
+OUTPUT_GAIN_BYTES = 12
 SPEAKER_COMPENSATION_FILE_SOURCE = "spk_comp.dat"
 SPEAKER_COMPENSATION_RAM_SOURCE = "ram"
 
@@ -78,10 +79,14 @@ class AudDevDaeState:
     bands: bytes = bytes(BAND_BYTES)
     speaker_compensation_capacity: int = 0
     speaker_compensation: SpeakerCompensationState | None = None
+    output_gain_state: bytes = bytes(OUTPUT_GAIN_BYTES)
 
     def __post_init__(self) -> None:
         if len(self.bands) != BAND_BYTES:
             raise ValueError("aud_dev band copy must be exactly 0x80 bytes")
+
+        if len(self.output_gain_state) != OUTPUT_GAIN_BYTES:
+            raise ValueError("aud_dev output-gain state must be exactly 12 bytes")
 
         if not 0 <= self.speaker_compensation_capacity <= 0xFFFF:
             raise ValueError(
@@ -203,14 +208,28 @@ def apply_dae_update(
     else:
         busy = 1
 
+    output_gain_state = state.output_gain_state
+    if dae_configuration[0x0D] == 1:
+        output_gain_state = _apply_measured_output_gain(dae_configuration)
+
     return AudDevDaeState(
-        eq_flag,
-        busy,
-        drc_flag,
-        bands,
-        state.speaker_compensation_capacity,
-        speaker_compensation,
+        eq_flag_3a=eq_flag,
+        busy_28=busy,
+        drc_flag_40=drc_flag,
+        bands=bands,
+        speaker_compensation_capacity=state.speaker_compensation_capacity,
+        speaker_compensation=speaker_compensation,
+        output_gain_state=output_gain_state,
     )
+
+
+def _apply_measured_output_gain(dae_configuration: bytes) -> bytes:
+    """Pack the measured +0xd group into aud_dev state bytes +0x50..+0x5b."""
+    first_gain = struct.unpack_from("<h", dae_configuration, 0xBA)[0]
+    second_gain = struct.unpack_from("<H", dae_configuration, 0xBC)[0]
+    third_gain = struct.unpack_from("<H", dae_configuration, 0xBE)[0]
+
+    return struct.pack("<iII", first_gain, second_gain, third_gain)
 
 
 def _apply_measured_band_adjustments(

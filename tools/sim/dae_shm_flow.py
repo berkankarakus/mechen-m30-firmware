@@ -60,6 +60,7 @@ from collections.abc import Callable, Sequence
 
 from auddev_dae_update import (
     AudDevDaeState,
+    OUTPUT_GAIN_BYTES,
     SpeakerCompensationLoader,
     apply_dae_update,
 )
@@ -333,9 +334,22 @@ class FirmwareEqAudioSession:
         load_speaker_compensation: SpeakerCompensationLoader | None = None,
     ) -> str:
         self.last_dsp_name = self.flow.play(sample_rate_hz)
-        input_state = auddev_input if auddev_input is not None else AudDevDaeState()
+        if auddev_input is not None:
+            input_state = auddev_input
+        else:
+            previous_output_gain = (
+                self.last_auddev_state.output_gain_state
+                if self.last_auddev_state is not None
+                else bytes(OUTPUT_GAIN_BYTES)
+            )
+            input_state = AudDevDaeState(
+                output_gain_state=previous_output_gain,
+            )
+
         self.last_auddev_input_source = (
-            "caller-provided" if auddev_input is not None else "fresh-default"
+            "caller-provided"
+            if auddev_input is not None
+            else "fresh-nonbusy+prior-output-gain"
         )
         self.last_auddev_state = apply_dae_update(
             input_state,
@@ -373,6 +387,7 @@ class FirmwareEqAudioSession:
                     "busy_28": auddev.busy_28,
                     "drc_flag_40": auddev.drc_flag_40,
                     "band_bytes": len(auddev.bands),
+                    "output_gain_state": auddev.output_gain_state.hex(),
                     "input": self.last_auddev_input_source,
                     "speaker_compensation_capacity": auddev.speaker_compensation_capacity,
                     "speaker_compensation": (
@@ -392,7 +407,8 @@ class FirmwareEqAudioSession:
             ),
             "provenance": (
                 "host composition of p-code-verified producer/builder/name-selection; "
-                "aud_dev input defaults to a fresh non-busy state; ROM services and "
+                "aud_dev starts non-busy and carries forward only the measured "
+                "output-gain state when no input state is supplied; ROM services and "
                 "DSP effects are not executed"
             ),
         }

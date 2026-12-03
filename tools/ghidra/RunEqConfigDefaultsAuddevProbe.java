@@ -410,16 +410,36 @@ public class RunEqConfigDefaultsAuddevProbe extends GhidraScript {
         return result.toString();
     }
 
-    private byte[] runCase(EmulatorHelper emu, byte[] factory, int selector)
+    private byte[] runCase(
+        EmulatorHelper emu,
+        byte[] factory,
+        int selector,
+        boolean resetAudState
+    )
             throws Exception {
         write(emu, STRUCTURE, factory);
         write(emu, ACTIVE, new byte[] {1});
         write(emu, STRUCTURE + 0x0c, new byte[] {0});
         write(emu, CUSTOM, new byte[7]);
-        write(emu, AUD_STATE, new byte[0x200]);
+        if (resetAudState) {
+            write(emu, AUD_STATE, new byte[0x200]);
+        }
+        else {
+            // Reset the synthetic busy gate, retaining the measured output-gain bytes.
+            write(emu, AUD_STATE + 0x28, new byte[4]);
+        }
+
         audCopyCalls = 0;
         executeBuilder(emu, selector, new byte[7]);
         byte[] built = read(emu, STRUCTURE, 0xf0);
+        if (selector != 0) {
+            write(emu, AUD_STATE + 0x50, new byte[] {
+                (byte)0xa5, (byte)0xa5, (byte)0xa5, (byte)0xa5,
+                (byte)0xa5, (byte)0xa5, (byte)0xa5, (byte)0xa5,
+                (byte)0xa5, (byte)0xa5, (byte)0xa5, (byte)0xa5
+            });
+        }
+
         int auddevSteps = executeAuddev(emu);
         require(audCopyCalls == 16,
             String.format("aud_dev expected 16 band copies, observed %d", audCopyCalls));
@@ -427,16 +447,18 @@ public class RunEqConfigDefaultsAuddevProbe extends GhidraScript {
         require(Arrays.equals(Arrays.copyOfRange(audState, 0x94, 0x114),
                 Arrays.copyOfRange(built, 0x10, 0x90)),
             "aud_dev band copy result differs from builder output");
-        byte[] outputGain = Arrays.copyOfRange(audState, 0x50, 0x5a);
-        if (selector == 0) {
-            require(Arrays.equals(outputGain, new byte[10]),
+        byte[] outputGain = Arrays.copyOfRange(audState, 0x50, 0x5c);
+        if (selector == 0 && resetAudState) {
+            require(Arrays.equals(outputGain, new byte[12]),
                 "Off unexpectedly applied output-gain group");
         }
-        else {
-            byte[] expectedOutputGain = new byte[10];
-            System.arraycopy(factory, 0xba, expectedOutputGain, 0, 2);
-            expectedOutputGain[2] = factory[0xbb];
-            expectedOutputGain[3] = factory[0xbb];
+        else if (selector != 0) {
+            byte[] expectedOutputGain = new byte[12];
+            int firstOutputGain = (short)u16(factory, 0xba);
+            expectedOutputGain[0] = (byte)firstOutputGain;
+            expectedOutputGain[1] = (byte)(firstOutputGain >>> 8);
+            expectedOutputGain[2] = (byte)(firstOutputGain >>> 16);
+            expectedOutputGain[3] = (byte)(firstOutputGain >>> 24);
             System.arraycopy(factory, 0xbc, expectedOutputGain, 4, 2);
             System.arraycopy(factory, 0xbe, expectedOutputGain, 8, 2);
             println(String.format("AUDDEV OUTPUT-GAIN TRACE selector=%d input=%s expected=%s actual=%s",
@@ -510,24 +532,38 @@ public class RunEqConfigDefaultsAuddevProbe extends GhidraScript {
             });
             emu.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             byte[] factory = executeFactory(emu);
-            byte[] offState = runCase(emu, factory, 0);
-            byte[] customState = runCase(emu, factory, 7);
+            byte[] offState = runCase(emu, factory, 0, true);
+            byte[] customState = runCase(emu, factory, 7, true);
+            byte[] offAfterCustomState = runCase(emu, factory, 0, false);
             byte[] offBands = Arrays.copyOfRange(offState, 0x94, 0x114);
             byte[] customBands = Arrays.copyOfRange(customState, 0x94, 0x114);
-            byte[] offGain = Arrays.copyOfRange(offState, 0x50, 0x5a);
-            byte[] customGain = Arrays.copyOfRange(customState, 0x50, 0x5a);
+            byte[] offGain = Arrays.copyOfRange(offState, 0x50, 0x5c);
+            byte[] customGain = Arrays.copyOfRange(customState, 0x50, 0x5c);
+            byte[] offAfterCustomGain = Arrays.copyOfRange(offAfterCustomState, 0x50, 0x5c);
             require(Arrays.equals(offBands, customBands),
                 "Off and Custom(0) aud_dev EQ-band copies differ");
+            require(Arrays.equals(customGain, offAfterCustomGain),
+                "Off did not preserve the prior aud_dev output-gain bytes");
             println(String.format(
                 "EQ OFF VS CUSTOM0 RESULT bands-identical=%s output-gain-identical=%s off-gain=%s custom0-gain=%s service-boundaries=config-bin-getter+memcpy,module0x10-memcpy,message/shm-stubs",
                 Arrays.equals(offBands, customBands), Arrays.equals(offGain, customGain),
                 hex(offGain), hex(customGain)));
+            println(String.format(
+                "EQ CUSTOM0 TO OFF RESULT output-gain-preserved=%s bytes=%s synthetic-busy-gate-reset=true",
+                Arrays.equals(customGain, offAfterCustomGain), hex(offAfterCustomGain)));
 
             for (int selector = 1; selector <= 6; selector++) {
-                runCase(emu, factory, selector);
+                runCase(emu, factory, selector, true);
             }
 
-            println("EQ PRESET MATRIX PASS selectors=1..6 gains-source=RunEqBuilderProbe.GAINS 96khz-gate=not-run");
+            byte[] highRateFactory = factory.clone();
+            highRateFactory[0] = (byte)0x80;
+            highRateFactory[1] = (byte)0x77;
+            highRateFactory[2] = 0x01;
+            highRateFactory[3] = 0x00;
+            runCase(emu, highRateFactory, 7, true);
+
+            println("EQ PRESET MATRIX PASS selectors=1..6 output-gain-at-96khz=enabled");
             println("EQ CONFIG DEFAULTS -> BUILDER -> AUDDEV P-CODE PASS real-mips16=factory,builder,aud_dev synthetic-services=true dsp-output=unverified");
         }
         finally {

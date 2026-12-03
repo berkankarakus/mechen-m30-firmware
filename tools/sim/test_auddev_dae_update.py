@@ -62,6 +62,52 @@ class RateGateTests(unittest.TestCase):
         self.assertEqual(result.bands, bytes(BAND_BYTES))
 
 
+class OutputGainGroupTests(unittest.TestCase):
+    def test_enabled_group_maps_config_words_and_off_preserves_applied_state(self):
+        structure = bytearray(rock_structure(0))
+        structure[0xBA:0xBC] = (-5).to_bytes(2, "little", signed=True)
+        structure[0xBC:0xBE] = (2).to_bytes(2, "little")
+        structure[0xBE:0xC0] = (30).to_bytes(2, "little")
+
+        enabled_state = apply_dae_update(
+            AudDevDaeState(),
+            bytes(structure),
+            44100,
+        )
+
+        self.assertEqual(
+            enabled_state.output_gain_state,
+            bytes.fromhex("fbffffff020000001e000000"),
+        )
+
+        structure[0x0D] = 0
+        off_state = apply_dae_update(
+            enabled_state,
+            bytes(structure),
+            44100,
+            delay_and_read_busy_gate=lambda: 0,
+        )
+
+        self.assertEqual(off_state.output_gain_state, enabled_state.output_gain_state)
+
+    def test_output_gain_widths_match_the_probe_for_high_bit_values(self):
+        structure = bytearray(rock_structure(0))
+        structure[0xBA:0xBC] = (0x8001).to_bytes(2, "little")
+        structure[0xBC:0xBE] = (0x8002).to_bytes(2, "little")
+        structure[0xBE:0xC0] = (0x8003).to_bytes(2, "little")
+
+        result = apply_dae_update(
+            AudDevDaeState(),
+            bytes(structure),
+            44100,
+        )
+
+        self.assertEqual(
+            result.output_gain_state,
+            bytes.fromhex("0180ffff0280000003800000"),
+        )
+
+
 class UnmodeledPathTests(unittest.TestCase):
     def test_busy_entry_state_is_refused(self):
         with self.assertRaises(NotImplementedError):

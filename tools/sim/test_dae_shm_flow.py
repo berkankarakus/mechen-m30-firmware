@@ -322,6 +322,38 @@ class FirmwareEqAudioSessionTests(unittest.TestCase):
         self.assertEqual(session.last_auddev_state.busy_28, 1)
         self.assertEqual(session.last_auddev_state.drc_flag_40, 0)
 
+    def test_output_gain_state_survives_custom_to_off_transition(self):
+        configuration = bytearray(DAE_CONFIG_BYTES)
+        configuration[0xBA:0xBC] = (-5).to_bytes(2, "little", signed=True)
+        configuration[0xBC:0xBE] = (2).to_bytes(2, "little")
+        configuration[0xBE:0xC0] = (30).to_bytes(2, "little")
+        session = FirmwareEqAudioSession(
+            state_flag=1,
+            dae_configuration=bytes(configuration),
+            config_entry_parameter=0,
+            custom_gains=(0, 0, 0, 0, 0, 0, 0),
+        )
+
+        session.select_preset(7)
+        session.play(44100)
+        custom_output_gain = session.last_auddev_state.output_gain_state
+        self.assertEqual(
+            custom_output_gain,
+            bytes.fromhex("fbffffff020000001e000000"),
+        )
+
+        session.select_preset(0)
+        session.play(44100)
+
+        self.assertEqual(
+            session.last_auddev_state.output_gain_state,
+            custom_output_gain,
+        )
+        self.assertEqual(
+            session.trace()["auddev"]["output_gain_state"],
+            "fbffffff020000001e000000",
+        )
+
     def test_play_accepts_explicit_busy_gate_observation(self):
         session = self.make()
         delay_calls = 0
