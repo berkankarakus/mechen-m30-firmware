@@ -455,6 +455,20 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   interface flag, and empty VID/PID/string values. Only the ROM copy and
   firmware-info calls are stubbed; configuration values are synthetic, so
   this validates the patcher's writes rather than ROM config-item retrieval.
+- The config callback's item `0x115` writer is `usound.drv`'s operation-3
+  handler, table entry 3 → `FUN_bfc31628` → `FUN_bfc31de8` (the operation-table
+  interpretation is **INFERENCE** because the fixed-ROM dispatcher is absent).
+  The handler's index 5 destination is `0x9fc33e20`, which the USB descriptor
+  and DMA setup code reads as the format flag. The config callback's item ID to
+  setter-index mapping is from static caller analysis; the hash-pinned
+  `tools/ghidra/run_usound_config_setter_probe.sh` directly executes the real
+  MIPS16 setter entry for source values 0 and 1 and observes the corresponding
+  byte written at that address. It does not execute config retrieval or the
+  table dispatcher. The module-0x10 copy boundary is modeled as `memcpy`, so
+  that service remains **synthetic**. Together with the static caller mapping,
+  this supplies the firmware writer evidence for the host's item-`0x115`
+  format model, but does not prove the physical USB-DAC path or its hardware
+  behavior. Reproduce with `bash tools/ghidra/run_usound_config_setter_probe.sh`.
 - `RunUsoundInterfaceProbe.java` also runs the real `FUN_bfc303c4` SET_CUR /
   GET_CUR sample-rate path against the stock MIPS16 bytes. SET_CUR's three-byte
   OUT data comes from MMIO `0xc0080140`, is stored as the requested rate at
