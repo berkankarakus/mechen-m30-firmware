@@ -167,6 +167,22 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
         };
     }
 
+    private List<String> changedBytes(long baseAddress, byte[] before, byte[] after) {
+        List<String> changes = new ArrayList<>();
+        for (int index = 0; index < before.length; index++) {
+            if (before[index] != after[index]) {
+                changes.add(String.format(
+                    "0x%08x:%02x>%02x",
+                    baseAddress + index,
+                    before[index] & 0xff,
+                    after[index] & 0xff
+                ));
+            }
+        }
+
+        return changes;
+    }
+
     private void runRateCase(byte[] driverData, int sampleRateHz) throws Exception {
         runRateCase(
             driverData,
@@ -194,6 +210,8 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
         long stateOutput = 0;
         boolean observedDacBoundary = false;
         boolean reachedKeyPoll = false;
+        List<String> setCurDataChanges = List.of();
+        List<String> setCurMmioChanges = List.of();
 
         try {
             emulator.registerCallOtherCallback("setISAMode", new BreakCallBack() {
@@ -218,8 +236,26 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                 emulator.writeMemory(address(DRIVER_SETUP), new byte[] {
                     0x22, 0x01, 0x00, 0x01, 0x01, 0x00, 0x03, 0x00
                 });
+                byte[] dataBeforeSetCur = emulator.readMemory(
+                    address(DRIVER_DATA),
+                    DRIVER_DATA_LENGTH
+                );
+                byte[] mmioBeforeSetCur = emulator.readMemory(
+                    address(DRIVER_MMIO),
+                    0x400
+                );
 
                 setCurSteps = runFunction(emulator, DRIVER_SET_CUR_ENTRY, 0, 0);
+                setCurDataChanges = changedBytes(
+                    DRIVER_DATA,
+                    dataBeforeSetCur,
+                    emulator.readMemory(address(DRIVER_DATA), DRIVER_DATA_LENGTH)
+                );
+                setCurMmioChanges = changedBytes(
+                    DRIVER_MMIO,
+                    mmioBeforeSetCur,
+                    emulator.readMemory(address(DRIVER_MMIO), 0x400)
+                );
                 byte[] storedRate = emulator.readMemory(
                     address(DRIVER_DATA + DRIVER_DATA_RATE_OFFSET),
                     3
@@ -445,13 +481,15 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                         exportedRate));
             }
             println(String.format(
-                "USOUND RATE-TO-DAC P-CODE PASS rate=%d set-cur=%s exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d state-reads=%d clear-calls=%d auxiliary-module-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d dac-return=synthetic:0 initial-volume=0x%04x stop=next-key-poll-after-snapshot",
+                "USOUND RATE-TO-DAC P-CODE PASS rate=%d set-cur=%s exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d set-cur-data-delta=%s set-cur-mmio-delta=%s state-reads=%d clear-calls=%d auxiliary-module-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d dac-return=synthetic:0 initial-volume=0x%04x stop=next-key-poll-after-snapshot",
                 sampleRateHz,
                 sendRateSetCur,
                 exportedRate,
                 volumeChanged,
                 rawVolume,
                 setCurSteps,
+                setCurDataChanges,
+                setCurMmioChanges,
                 stateReads,
                 clearCalls,
                 auxiliaryModuleCalls,
