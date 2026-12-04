@@ -50,7 +50,7 @@ for marker in \
   'volume-changed=1 raw-volume=0x0000f1c8' \
   'clear-calls=1' \
   'dac-calls=[op=1 args=00000074,00000000,00000000,00000001]' \
-  'USOUND RATE-TO-DAC PROBE PASS cases=44100,48000,96000'; do
+  'USOUND RATE-TO-DAC PROBE PASS cases=44100,48000,96000,48000-zero-volume,baseline-no-setcur'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra output marker: $marker" >&2
     cat "$WORK/run.log" >&2

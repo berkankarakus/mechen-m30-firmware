@@ -168,14 +168,32 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
     }
 
     private void runRateCase(byte[] driverData, int sampleRateHz) throws Exception {
+        runRateCase(
+            driverData,
+            sampleRateHz,
+            true,
+            0xf1c8,
+            "op=1 args=00000074,00000000,00000000,00000001"
+        );
+    }
+
+    private void runRateCase(
+        byte[] driverData,
+        int sampleRateHz,
+        boolean sendRateSetCur,
+        int initialRawVolume,
+        String expectedDacCall
+    ) throws Exception {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> dacCalls = new ArrayList<>();
         List<String> driverCalls = new ArrayList<>();
         int stateReads = 0;
         int clearCalls = 0;
         int syntheticCalls = 0;
+        int auxiliaryModuleCalls = 0;
         long stateOutput = 0;
         boolean observedDacBoundary = false;
+        boolean reachedKeyPoll = false;
 
         try {
             emulator.registerCallOtherCallback("setISAMode", new BreakCallBack() {
@@ -191,18 +209,24 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
             emulator.writeMemory(address(DRIVER_DATA), new byte[0x400]);
             emulator.writeMemory(address(DRIVER_DATA), driverData);
             emulator.writeMemory(address(DRIVER_DATA + DRIVER_DATA_VOLUME_OFFSET),
-                new byte[] {(byte)0xc8, (byte)0xf1});
+                new byte[] {(byte)initialRawVolume, (byte)(initialRawVolume >>> 8)});
             emulator.writeMemory(address(DRIVER_MMIO), new byte[0x400]);
             emulator.writeMemory(address(STACK), new byte[0x1000]);
-            emulator.writeMemory(address(DRIVER_EP0_OUT_FIFO), rateBytes(sampleRateHz));
-            emulator.writeMemory(address(DRIVER_SETUP), new byte[] {
-                0x22, 0x01, 0x00, 0x01, 0x01, 0x00, 0x03, 0x00
-            });
+            int setCurSteps = 0;
+            if (sendRateSetCur) {
+                emulator.writeMemory(address(DRIVER_EP0_OUT_FIFO), rateBytes(sampleRateHz));
+                emulator.writeMemory(address(DRIVER_SETUP), new byte[] {
+                    0x22, 0x01, 0x00, 0x01, 0x01, 0x00, 0x03, 0x00
+                });
 
-            int setCurSteps = runFunction(emulator, DRIVER_SET_CUR_ENTRY, 0, 0);
-            byte[] storedRate = emulator.readMemory(address(DRIVER_DATA + DRIVER_DATA_RATE_OFFSET), 3);
-            require(Arrays.equals(storedRate, rateBytes(sampleRateHz)),
-                String.format("driver failed to retain SET_CUR rate %d", sampleRateHz));
+                setCurSteps = runFunction(emulator, DRIVER_SET_CUR_ENTRY, 0, 0);
+                byte[] storedRate = emulator.readMemory(
+                    address(DRIVER_DATA + DRIVER_DATA_RATE_OFFSET),
+                    3
+                );
+                require(Arrays.equals(storedRate, rateBytes(sampleRateHz)),
+                    String.format("driver failed to retain SET_CUR rate %d", sampleRateHz));
+            }
 
             emulator.writeMemory(address(RAM), new byte[RAM_SIZE]);
             emulator.writeMemory(address(VOLUME_MODE), new byte[] {1});
@@ -233,6 +257,11 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                 }
 
                 if (pc == KEY_POLL) {
+                    if (stateReads > 0) {
+                        reachedKeyPoll = true;
+                        break;
+                    }
+
                     syntheticCalls++;
                     returnFromCall(emulator, 0);
                     continue;
@@ -326,6 +355,7 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                         break;
                     }
                     else if (slot == 6 && operation == 2) {
+                        auxiliaryModuleCalls++;
                         syntheticCalls++;
                         byte[] success = {1, 0, 0, 0};
                         emulator.writeMemory(address(argument0), success);
@@ -360,38 +390,62 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
 
             require(stateReads == 1, "application poll did not request one driver snapshot");
             require(stateOutput != 0, "driver snapshot output pointer was not captured");
-            require(observedDacBoundary,
-                "sample-rate SET_CUR did not reach the observed DAC boundary");
-            require(clearCalls == 1,
-                String.format("expected one real driver op-6 clear, got %d", clearCalls));
-            require(dacCalls.size() == 1,
-                String.format("expected one DAC call at the boundary, got %d", dacCalls.size()));
-            require(dacCalls.get(0).equals(
-                    "op=1 args=00000074,00000000,00000000,00000001"),
-                "unexpected first DAC call after sample-rate SET_CUR: " + dacCalls.get(0));
-            require(driverCalls.size() == 3,
-                "expected snapshot, changed-flag clear, and volume helper in the poll");
-            require(driverCalls.get(0).equals("state-snapshot output=0x9fc1afc8"),
-                "unexpected driver snapshot trace: " + driverCalls);
-            require(driverCalls.get(1).equals(
-                    "state-clear args=00000005,00000000,00000000,00000006 entry=0xbfc31754"),
-                "unexpected driver clear trace: " + driverCalls);
-            require(driverCalls.get(2).equals(
-                    "volume-helper pc=0x4009516e args=00000064,00000010,00000000,00000006"),
-                "unexpected volume-helper trace: " + driverCalls);
+            boolean expectDacCall = expectedDacCall != null;
+            require(observedDacBoundary == expectDacCall,
+                "unexpected DAC-boundary observation: " + dacCalls);
+            require(dacCalls.size() == (expectDacCall ? 1 : 0),
+                "unexpected DAC call count: " + dacCalls.size());
+            require(reachedKeyPoll || observedDacBoundary,
+                "app poll neither reached the DAC boundary nor the next key poll");
+            if (sendRateSetCur) {
+                require(clearCalls == 1,
+                    String.format("expected one real driver op-6 clear, got %d", clearCalls));
+                require(driverCalls.size() == 3,
+                    "expected snapshot, changed-flag clear, and volume helper in the poll");
+                require(driverCalls.get(0).equals("state-snapshot output=0x9fc1afc8"),
+                    "unexpected driver snapshot trace: " + driverCalls);
+                require(driverCalls.get(1).equals(
+                        "state-clear args=00000005,00000000,00000000,00000006 entry=0xbfc31754"),
+                    "unexpected driver clear trace: " + driverCalls);
+                String expectedHelperMode = initialRawVolume == 0xf1c8 ? "00000010" : "00000000";
+                require(driverCalls.get(2).equals(String.format(
+                        "volume-helper pc=0x4009516e args=00000064,%s,00000000,00000006",
+                        expectedHelperMode)),
+                    "unexpected volume-helper trace: " + driverCalls);
+            }
+            else {
+                require(clearCalls == 0,
+                    "baseline without SET_CUR unexpectedly cleared a driver change flag");
+                require(auxiliaryModuleCalls == 0,
+                    "baseline unexpectedly dispatched an auxiliary module call");
+                require(driverCalls.size() == 1,
+                    "expected no driver operation after baseline snapshot: " + driverCalls);
+                require(driverCalls.get(0).equals("state-snapshot output=0x9fc1afc8"),
+                    "unexpected baseline snapshot trace: " + driverCalls);
+                require(reachedKeyPoll,
+                    "baseline poll did not reach the next key-poll boundary");
+            }
+
+            if (expectDacCall) {
+                require(dacCalls.get(0).equals(expectedDacCall),
+                    "unexpected first DAC call: " + dacCalls.get(0));
+            }
 
             long exportedRate = readWord(emulator, stateOutput + 8);
             long volumeChanged = readWord(emulator, stateOutput + 0x14);
             long rawVolume = readWord(emulator, stateOutput + 0x18);
             long expectedRate = ((long)sampleRateHz * 0x10624dd3L) >>> 38;
             println("USOUND RATE-TO-DAC TRACE " + driverCalls);
-            require(exportedRate == expectedRate,
-                String.format("state snapshot rate mismatch: expected=%d actual=%d",
-                    expectedRate,
-                    exportedRate));
+            if (sendRateSetCur) {
+                require(exportedRate == expectedRate,
+                    String.format("state snapshot rate mismatch: expected=%d actual=%d",
+                        expectedRate,
+                        exportedRate));
+            }
             println(String.format(
-                "USOUND RATE-TO-DAC P-CODE PASS rate=%d exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d state-reads=%d clear-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d initial-volume=0xf1c8-synthetic stop=first-DAC-op",
+                "USOUND RATE-TO-DAC P-CODE PASS rate=%d set-cur=%s exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d state-reads=%d clear-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d initial-volume=0x%04x stop=%s",
                 sampleRateHz,
+                sendRateSetCur,
                 exportedRate,
                 volumeChanged,
                 rawVolume,
@@ -400,7 +454,9 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                 clearCalls,
                 dacCalls,
                 driverCalls,
-                syntheticCalls
+                syntheticCalls,
+                initialRawVolume,
+                observedDacBoundary ? "first-DAC-op" : "first-key-poll-after-snapshot"
             ));
         }
         finally {
@@ -448,6 +504,20 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
         runRateCase(driverData, 44_100);
         runRateCase(driverData, 48_000);
         runRateCase(driverData, 96_000);
-        println("USOUND RATE-TO-DAC PROBE PASS cases=44100,48000,96000 app=real-mips16 driver=real-mips16 kernel-dispatch-mmio=synthetic");
+        runRateCase(
+            driverData,
+            48_000,
+            true,
+            0,
+            "op=1 args=000000aa,00000000,00000000,00000001"
+        );
+        runRateCase(
+            driverData,
+            48_000,
+            false,
+            0,
+            null
+        );
+        println("USOUND RATE-TO-DAC PROBE PASS cases=44100,48000,96000,48000-zero-volume,baseline-no-setcur app=real-mips16 driver=real-mips16 kernel-dispatch-mmio=synthetic");
     }
 }
