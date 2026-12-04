@@ -25,6 +25,7 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
     static final String EXPECTED_SHA256 =
         "e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc";
     static final Map<Long,String> NAMES = new LinkedHashMap<>();
+    int stageFillOverride = -1;
     static {
         NAMES.put(0xbfc31114L, "event_cb FUN_bfc31114");
         NAMES.put(0xbfc311a0L, "ep_cb FUN_bfc311a0");
@@ -104,11 +105,15 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                     }
                     else if (a3 == 1 && a2 <= 0x1000) {
                         byte[] fill = new byte[(int)a2];
-                        Arrays.fill(fill, (byte)a1);
+                        int fillValue = (int)a1;
+                        if (a0 == STAGE && stageFillOverride >= 0) {
+                            fillValue = stageFillOverride;
+                        }
+                        Arrays.fill(fill, (byte)fillValue);
                         e.writeMemory(a(a0), fill);
                         traps.add(String.format(
-                            "module=0x10 a0=0x%08x a1=0x%08x a2=0x%08x a3=0x%08x [synthetic memset]",
-                            a0, a1, a2, a3
+                            "module=0x10 a0=0x%08x a1=0x%08x a2=0x%08x a3=0x%08x fill=0x%02x [synthetic memset]",
+                            a0, a1, a2, a3, fillValue
                         ));
                     }
                     else {
@@ -149,10 +154,12 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         int flag,
         int pktLen,
         int pkts,
-        int expectedDmaPacketIndex
+        int expectedDmaPacketIndex,
+        int fillOverride
     ) throws Exception {
         EmulatorHelper e = fresh();
         try {
+            stageFillOverride = fillOverride;
             e.writeRegister("a0", DATA + 0x20);
             traps.clear();
             run(e, SETUP, false, null);
@@ -166,7 +173,7 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
 
             if (flag == 1 && pktLen == 270) {
                 // Seed the unread tail after the control call; only the packet path can clear it.
-                w8(e, STAGE + 268, 0xa5);
+                w8(e, STAGE + 268, 0x3c);
                 w8(e, STAGE + 269, 0x5a);
             }
 
@@ -188,6 +195,9 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 int words = (pktLen >> 2) * 4;
                 byte[] in = new byte[pktLen]; // staging holds 'words' bytes, rest zero (memset synth)
                 for (int i = 0; i < words; i++) in[i] = (byte) ((startStream + i) & 0xff);
+                if (stageFillOverride >= 0) {
+                    Arrays.fill(in, words, pktLen, (byte)stageFillOverride);
+                }
                 byte[] exp;
                 if (flag == 1) {
                     int groups = 0; for (int r = pktLen; r > 2; r -= 3) groups++;
@@ -210,6 +220,17 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 byte[] got = new byte[adv];
                 for (int j = 0; j < adv; j++) got[j] = rd(e, RING + ((off + j) % RINGSZ), 1)[0];
                 for (int j = 0; j < adv; j++) if (got[j] != exp[j]) ok = false;
+                if (p == 0 && flag == 1 && pktLen % 4 != 0) {
+                    println(String.format(
+                        "ISO %s first-packet final-group=%02x %02x %02x %02x source-fill=%s",
+                        label,
+                        got[adv - 4] & 0xff,
+                        got[adv - 3] & 0xff,
+                        got[adv - 2] & 0xff,
+                        got[adv - 1] & 0xff,
+                        stageFillOverride < 0 ? "module-argument" : String.format("synthetic-0x%02x", stageFillOverride)
+                    ));
+                }
                 if (!ok) { bad++; if (bad == 1) { StringBuilder g = new StringBuilder(), x = new StringBuilder(); for (int j = 0; j < 16; j++) { g.append(String.format("%02x ", got[j])); x.append(String.format("%02x ", exp[j])); } println("ISO " + label + " first-mismatch pkt " + p + " got: " + g + " exp: " + x + " startStream=" + startStream + " streamPos=" + streamPos); } }
                 if (newOff < off) { wraps++; println(String.format("ISO %s wrap at packet %d: write offset 0x%x -> 0x%x (advance %d)", label, p, off, newOff, adv)); }
                 if (dmaAt < 0 && c.containsKey("dma_start FUN_bfc31390")) {
@@ -250,17 +271,19 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         block("mmio5", 0xc0050000L, 0x1000, null);
         block("mmio8", 0xc0080000L, 0x5000, null);
         block("mmioc", 0xc00c0000L, 0x1000, null);
-        mode("16bit-len192", 0, 192, 150, 73);
+        mode("16bit-len192", 0, 192, 150, 73, -1);
         streamPos = 0; mod10calls = 0;
-        mode("16bit-len200", 0, 200, 150, 70);
+        mode("16bit-len200", 0, 200, 150, 70, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len288", 1, 288, 80, 18);
+        mode("24bit-len288", 1, 288, 80, 18, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len576", 1, 576, 50, 9);
+        mode("24bit-len576", 1, 576, 50, 9, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len270", 1, 270, 90, 19);
+        mode("24bit-len270", 1, 270, 90, 19, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=5 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=6 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }

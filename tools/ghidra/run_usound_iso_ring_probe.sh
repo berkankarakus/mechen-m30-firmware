@@ -41,8 +41,11 @@ for marker in \
   'ISO 16bit-len192 result: packets=150 pktLen=192 ring-advance/pkt=192 dma-at=73 wraps=1 byte-mismatch-packets=0' \
   'ISO 16bit-len200 result: packets=150 pktLen=200 ring-advance/pkt=200 dma-at=70 wraps=1 byte-mismatch-packets=0' \
   'ISO 24bit-len288 result: packets=80 pktLen=288 ring-advance/pkt=384 dma-at=18 wraps=1 byte-mismatch-packets=0' \
+  'ISO 24bit-len576 result: packets=50 pktLen=576 ring-advance/pkt=768 dma-at=9 wraps=1 byte-mismatch-packets=0' \
   'ISO 24bit-len270 result: packets=90 pktLen=270 ring-advance/pkt=360 dma-at=19 wraps=1 byte-mismatch-packets=0' \
-  'USOUND ISO RING PROBE PASS'; do
+  'ISO 24bit-len270-fill-a5 first-packet final-group=00 0b a5 a5 source-fill=synthetic-0xa5' \
+  'ISO 24bit-len270-fill-a5 result: packets=90 pktLen=270 ring-advance/pkt=360 dma-at=19 wraps=1 byte-mismatch-packets=0' \
+  'USOUND ISO RING PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=6 real-mips16=1 fifo-mmio-kernel-services=synthetic'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
     cat "$WORK/run.log" >&2
@@ -50,4 +53,4 @@ for marker in \
   fi
 done
 
-grep -E 'ISO .* (DMA start|wrap at|result:)|USOUND ISO RING PROBE PASS' "$WORK/run.log"
+grep -E 'ISO .* (DMA start|wrap at|final-group|result:)|USOUND ISO RING PROBE PASS' "$WORK/run.log"
