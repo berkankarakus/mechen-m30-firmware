@@ -9,6 +9,7 @@ CALLBACK_PHASES_PER_STATUS_UPDATE = 4
 EVENT_FLAG_CALLBACK = 0x200
 STATUS_FLAG_PHASE_COMPLETE = 0x80 | 0x400
 STATUS_FLAG_STATUS_QUALIFIED = 0x10
+MUSIC_EVENT_FLAG_200 = 0x200
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,16 @@ def should_set_music_event_200(
         and eof_counter < 11
         and last_progress == current_progress
     )
+
+
+def consume_music_event_200(event_flags: int) -> tuple[int, bool]:
+    """Clear bit ``0x200`` and report whether playback event code is dispatched."""
+    _validate_uint32(event_flags, "event_flags")
+
+    if event_flags & MUSIC_EVENT_FLAG_200:
+        return event_flags & ~MUSIC_EVENT_FLAG_200, True
+
+    return event_flags, False
 
 
 def _validate_byte(value: int, name: str) -> None:

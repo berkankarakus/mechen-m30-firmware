@@ -8,6 +8,7 @@ from music_timer_callback import (
     STATUS_FLAG_STATUS_QUALIFIED,
     MusicPeriodicCallbackState,
     advance_music_periodic_callback,
+    consume_music_event_200,
     playback_start_counter,
     should_set_music_event_200,
 )
@@ -53,6 +54,12 @@ class MusicPeriodicCallbackTests(unittest.TestCase):
                     ),
                     expected,
                 )
+
+    def test_pending_event_200_is_cleared_and_requests_playback_dispatch(self):
+        self.assertEqual(consume_music_event_200(0x220), (0x20, True))
+
+    def test_absent_event_200_leaves_flags_and_skips_playback_dispatch(self):
+        self.assertEqual(consume_music_event_200(0x20), (0x20, False))
 
     def test_sets_event_flag_on_every_invocation(self) -> None:
         state = MusicPeriodicCallbackState(0, 0, 0, 0, 0, 7)

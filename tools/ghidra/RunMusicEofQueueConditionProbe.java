@@ -17,6 +17,7 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
     private static final long CYCLE_CHECK = 0x40115328L;
     private static final long EVENT_POLL = 0xbfc16ae8L;
     private static final long EVENT_DISPATCH = 0x40194fa8L;
+    private static final long PLAYBACK_EVENT_HANDLER = 0x400d4edcL;
     private static final long STOP = 0x700300L;
     private static final long RAM = 0x9fc14000L;
     private static final int RAM_SIZE = 0x8000;
@@ -26,7 +27,7 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
     private static final long LAST_PROGRESS = 0x9fc15424L;
     private static final long CURRENT_PROGRESS = 0x9fc15420L;
     private static final long EVENT_FLAGS = 0x9fc15418L;
-    private static final long EOF_EVENT_FLAG = 0x200L;
+    private static final long EVENT_FLAG_200 = 0x200L;
     private static final String EXPECTED_SHA256 =
         "662e379602707a9c4b0dcd6b94b591dd77c2b5f7a557fcb03b8c2a5c9b1baac3";
 
@@ -150,7 +151,9 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
         int counter,
         long lastProgress,
         long currentProgress,
-        boolean expectedQueued
+        boolean expectedQueued,
+        long initialEventFlags,
+        boolean expectPlaybackEventHandler
     )
         throws Exception {
         emulator.writeMemory(address(RAM), new byte[RAM_SIZE]);
@@ -158,7 +161,7 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
         writeByte(emulator, EOF_COUNTER, counter);
         writeWord(emulator, LAST_PROGRESS, lastProgress);
         writeWord(emulator, CURRENT_PROGRESS, currentProgress);
-        writeWord(emulator, EVENT_FLAGS, 0);
+        writeWord(emulator, EVENT_FLAGS, initialEventFlags);
 
         emulator.writeRegister("sp", STACK);
         emulator.writeRegister("ra", STOP | 1L);
@@ -170,26 +173,41 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
 
         int cycleCheckCalls = 0;
         int eventPollCalls = 0;
-        int eofHandlerCalls = 0;
+        int eventDispatchCalls = 0;
+        int playbackEventHandlerCalls = 0;
 
         for (int step = 0; step < 10000; step++) {
             long pc = register(emulator, "pc") & ~1L;
             if (pc == STOP) {
-                boolean actualQueued = (readWord(emulator, EVENT_FLAGS) & EOF_EVENT_FLAG) != 0;
+                long finalEventFlags = readWord(emulator, EVENT_FLAGS);
+                boolean actualQueued = (finalEventFlags & EVENT_FLAG_200) != 0;
+                long expectedFinalEventFlags = expectPlaybackEventHandler
+                    ? initialEventFlags & ~EVENT_FLAG_200
+                    : expectedQueued ? EVENT_FLAG_200 : 0;
                 require(actualQueued == expectedQueued,
                     String.format("%s queued=%s expected=%s counter=%d status=%d last=%d current=%d",
                         label, actualQueued, expectedQueued, counter, playStatus,
                         lastProgress, currentProgress));
-                require(cycleCheckCalls == 1 && eventPollCalls == 1 && eofHandlerCalls == 1,
-                    String.format("%s synthetic callback counts=%d/%d/%d",
-                        label, cycleCheckCalls, eventPollCalls, eofHandlerCalls));
+                require(finalEventFlags == expectedFinalEventFlags,
+                    String.format("%s final flags=%08x expected=%08x",
+                        label, finalEventFlags, expectedFinalEventFlags));
+                int expectedLoopCallbacks = expectPlaybackEventHandler ? 0 : 1;
+                int expectedPlaybackEventHandlerCalls = expectPlaybackEventHandler ? 1 : 0;
+                require(cycleCheckCalls == expectedLoopCallbacks
+                    && eventPollCalls == expectedLoopCallbacks
+                    && eventDispatchCalls == expectedLoopCallbacks
+                    && playbackEventHandlerCalls == expectedPlaybackEventHandlerCalls,
+                    String.format("%s callback counts cycle/poll/dispatch/playback=%d/%d/%d/%d",
+                        label, cycleCheckCalls, eventPollCalls, eventDispatchCalls,
+                        playbackEventHandlerCalls));
                 require((register(emulator, "v0") & 0xffffL) == 0x8616,
                     String.format("%s returned 0x%04x", label,
                         register(emulator, "v0") & 0xffffL));
                 println(String.format(
-                    "MUSIC EOF QUEUE CASE PASS name=%s queued=%s counter=%d status=%d "
-                        + "last=%d current=%d",
-                    label, actualQueued, counter, playStatus, lastProgress, currentProgress));
+                    "MUSIC EOF LOOP CASE PASS name=%s flag200=%s remaining-flags=%08x "
+                        + "counter=%d status=%d last=%d current=%d playback-handler-calls=%d",
+                    label, actualQueued, finalEventFlags, counter, playStatus,
+                    lastProgress, currentProgress, playbackEventHandlerCalls));
 
                 return;
             }
@@ -207,7 +225,25 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
             }
 
             if (pc == EVENT_DISPATCH) {
-                eofHandlerCalls++;
+                eventDispatchCalls++;
+                returnFromSyntheticCall(emulator, 0x8616);
+                continue;
+            }
+
+            if (pc == PLAYBACK_EVENT_HANDLER) {
+                playbackEventHandlerCalls++;
+                require(expectPlaybackEventHandler && playbackEventHandlerCalls == 1,
+                    label + " reached playback event handler unexpectedly");
+                require((readWord(emulator, EVENT_FLAGS) & EVENT_FLAG_200) == 0,
+                    label + " did not clear event bit 0x200 before dispatch");
+                require(readWord(emulator, EVENT_FLAGS)
+                    == (initialEventFlags & ~EVENT_FLAG_200),
+                    label + " changed unrelated event flag bits");
+                require(register(emulator, "a0") == 0,
+                    label + " passed an unexpected playback handler context");
+                long eventBuffer = register(emulator, "a1");
+                require(eventBuffer >= RAM && eventBuffer + 8 <= RAM + RAM_SIZE,
+                    label + " passed an event buffer outside synthetic RAM");
                 returnFromSyntheticCall(emulator, 0x8616);
                 continue;
             }
@@ -243,17 +279,27 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
                 BigInteger.ONE
             );
 
-            runCase(emulator, "count-0-equal-progress", 4, 0, 700, 700, true);
-            runCase(emulator, "count-10-equal-progress", 4, 10, 700, 700, true);
-            runCase(emulator, "count-11-equal-progress", 4, 11, 700, 700, false);
-            runCase(emulator, "count-12-equal-progress", 4, 12, 700, 700, false);
-            runCase(emulator, "count-255-equal-progress", 4, 255, 700, 700, false);
-            runCase(emulator, "count-10-progress-differs", 4, 10, 699, 700, false);
-            runCase(emulator, "count-10-not-playing", 3, 10, 700, 700, false);
+            runCase(emulator, "count-0-equal-progress", 4, 0, 700, 700,
+                true, 0, false);
+            runCase(emulator, "count-10-equal-progress", 4, 10, 700, 700,
+                true, 0, false);
+            runCase(emulator, "count-11-equal-progress", 4, 11, 700, 700,
+                false, 0, false);
+            runCase(emulator, "count-12-equal-progress", 4, 12, 700, 700,
+                false, 0, false);
+            runCase(emulator, "count-255-equal-progress", 4, 255, 700, 700,
+                false, 0, false);
+            runCase(emulator, "count-10-progress-differs", 4, 10, 699, 700,
+                false, 0, false);
+            runCase(emulator, "count-10-not-playing", 3, 10, 700, 700,
+                false, 0, false);
+            runCase(emulator, "pending-bit200-dispatches-playback-handler", 4, 10,
+                700, 700, false, 0x220, true);
 
             println("MUSIC EOF QUEUE P-CODE PASS event=0x200 condition=status4-and-counter<11-and-progress-equal");
             println("SYNTHETIC cycle-check=return1 event-poll=return1 "
-                + "event-dispatch=forced-return0x8616-to-exit-loop ram=initialized");
+                + "event-dispatch=forced-return0x8616-to-exit-loop "
+                + "playback-event-handler=forced-return0x8616-on-pending-case ram=initialized");
         }
         finally {
             emulator.dispose();
