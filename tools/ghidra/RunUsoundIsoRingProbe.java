@@ -21,6 +21,9 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
     static final long DATA = 0x9fc33c00L, STACK = 0x9fc35000L, RING = 0x9fc24000L, STAGE = 0x9fc34000L;
     static final long FLAG24 = 0x9fc33e20L, WOFF = 0x9fc33de8L, COUNT = 0x9fc33df0L, READY = 0x9fc33e13L;
     static final long PORT = 0xc0080084L;
+    static final long SET_CUR = 0xbfc303c4L;
+    static final long CONTROL_SETUP = 0xc0080180L;
+    static final long CONTROL_OUT_FIFO = 0xc0080140L;
     static final int RINGSZ = 0x6e40;
     static final String EXPECTED_SHA256 =
         "e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc";
@@ -167,7 +170,8 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         int pktLen,
         int pkts,
         int expectedDmaPacketIndex,
-        int fillOverride
+        int fillOverride,
+        int sampleRateHz
     ) throws Exception {
         EmulatorHelper e = fresh();
         try {
@@ -176,6 +180,42 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
             traps.clear();
             run(e, SETUP, false, null);
             for (String t : traps) println("ISO SETUP-TRAP " + t);
+
+            if (sampleRateHz > 0) {
+                byte[] rate = new byte[] {
+                    (byte)sampleRateHz,
+                    (byte)(sampleRateHz >>> 8),
+                    (byte)(sampleRateHz >>> 16)
+                };
+                e.writeMemory(a(CONTROL_OUT_FIFO), rate);
+                e.writeMemory(a(CONTROL_SETUP), new byte[] {
+                    0x22, 0x01, 0x00, 0x01, 0x01, 0x00, 0x03, 0x00
+                });
+                e.writeRegister("a0", 0);
+                e.writeRegister("a1", 0);
+                e.writeRegister("a2", 0);
+                e.writeRegister("a3", 0);
+                e.writeRegister("s0", 0);
+                e.writeRegister("s1", 0);
+                e.writeRegister("s2", 0);
+                e.writeRegister("s3", 0);
+                e.writeRegister("s4", 0);
+                e.writeRegister("s5", 0);
+                e.writeRegister("s6", 0);
+                e.writeRegister("s7", 0);
+                run(e, SET_CUR, false, null);
+                byte[] storedRate = rd(e, DATA, rate.length);
+                need(Arrays.equals(storedRate, rate),
+                    String.format("SET_CUR did not retain %d Hz", sampleRateHz));
+                println(String.format(
+                    "ISO %s SET_CUR retained=%dHz rate-bytes=%02x%02x%02x",
+                    label,
+                    sampleRateHz,
+                    storedRate[0] & 0xff,
+                    storedRate[1] & 0xff,
+                    storedRate[2] & 0xff
+                ));
+            }
 
             w8(e, FLAG24, flag);
             // control: event bit clear -> no producer
@@ -301,23 +341,29 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         block("mmio5", 0xc0050000L, 0x1000, null);
         block("mmio8", 0xc0080000L, 0x5000, null);
         block("mmioc", 0xc00c0000L, 0x1000, null);
-        mode("16bit-len192", 0, 192, 150, 73, -1);
+        mode("16bit-len192", 0, 192, 150, 73, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("16bit-len200", 0, 200, 150, 70, -1);
+        mode("16bit-len200", 0, 200, 150, 70, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len288", 1, 288, 80, 18, -1);
+        mode("16bit-44100Hz-len192", 0, 192, 150, 73, -1, 44_100);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len576", 1, 576, 50, 9, -1);
+        mode("16bit-48000Hz-len192", 0, 192, 150, 73, -1, 48_000);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len270", 1, 270, 90, 19, -1);
+        mode("16bit-96000Hz-len192", 0, 192, 150, 73, -1, 96_000);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5);
+        mode("24bit-len288", 1, 288, 80, 18, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-95frames-len570", 1, 570, 38, 9, -1);
+        mode("24bit-len576", 1, 576, 50, 9, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-97frames-len582", 1, 582, 37, 9, -1);
+        mode("24bit-len270", 1, 270, 90, 19, -1, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-95frames-len570", 1, 570, 38, 9, -1, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-97frames-len582", 1, 582, 37, 9, -1, -1);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=8 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=11 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }
