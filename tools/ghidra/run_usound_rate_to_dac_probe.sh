@@ -49,6 +49,8 @@ for marker in \
   'USOUND RATE-TO-DAC P-CODE PASS rate=96000' \
   'volume-changed=1 raw-volume=0x0000f1c8' \
   'clear-calls=1' \
+  'auxiliary-module-calls=0' \
+  'dac-return=synthetic:0' \
   'dac-calls=[op=1 args=00000074,00000000,00000000,00000001]' \
   'USOUND RATE-TO-DAC PROBE PASS cases=44100,48000,96000,48000-zero-volume,baseline-no-setcur'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then

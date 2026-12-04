@@ -352,7 +352,9 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                             argument3
                         ));
                         observedDacBoundary = true;
-                        break;
+                        syntheticCalls++;
+                        returnFromCall(emulator, 0);
+                        continue;
                     }
                     else if (slot == 6 && operation == 2) {
                         auxiliaryModuleCalls++;
@@ -395,8 +397,10 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                 "unexpected DAC-boundary observation: " + dacCalls);
             require(dacCalls.size() == (expectDacCall ? 1 : 0),
                 "unexpected DAC call count: " + dacCalls.size());
-            require(reachedKeyPoll || observedDacBoundary,
-                "app poll neither reached the DAC boundary nor the next key poll");
+            require(reachedKeyPoll,
+                "app poll did not reach the next key-poll boundary");
+            require(auxiliaryModuleCalls == 0,
+                "unexpected auxiliary module dispatch: " + auxiliaryModuleCalls);
             if (sendRateSetCur) {
                 require(clearCalls == 1,
                     String.format("expected one real driver op-6 clear, got %d", clearCalls));
@@ -416,8 +420,6 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
             else {
                 require(clearCalls == 0,
                     "baseline without SET_CUR unexpectedly cleared a driver change flag");
-                require(auxiliaryModuleCalls == 0,
-                    "baseline unexpectedly dispatched an auxiliary module call");
                 require(driverCalls.size() == 1,
                     "expected no driver operation after baseline snapshot: " + driverCalls);
                 require(driverCalls.get(0).equals("state-snapshot output=0x9fc1afc8"),
@@ -443,7 +445,7 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                         exportedRate));
             }
             println(String.format(
-                "USOUND RATE-TO-DAC P-CODE PASS rate=%d set-cur=%s exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d state-reads=%d clear-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d initial-volume=0x%04x stop=%s",
+                "USOUND RATE-TO-DAC P-CODE PASS rate=%d set-cur=%s exported-rate=%d volume-changed=%d raw-volume=0x%08x set-cur-steps=%d state-reads=%d clear-calls=%d auxiliary-module-calls=%d dac-calls=%s driver-trace=%s services=synthetic:%d dac-return=synthetic:0 initial-volume=0x%04x stop=next-key-poll-after-snapshot",
                 sampleRateHz,
                 sendRateSetCur,
                 exportedRate,
@@ -452,11 +454,11 @@ public class RunUsoundRateToDacProbe extends GhidraScript {
                 setCurSteps,
                 stateReads,
                 clearCalls,
+                auxiliaryModuleCalls,
                 dacCalls,
                 driverCalls,
                 syntheticCalls,
-                initialRawVolume,
-                observedDacBoundary ? "first-DAC-op" : "first-key-poll-after-snapshot"
+                initialRawVolume
             ));
         }
         finally {
