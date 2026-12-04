@@ -15,7 +15,7 @@ fi
 mkdir -p "$OUTDIR"
 echo "Probe output: $OUTDIR"
 
-while read -r name expected addresses; do
+while read -r name expected expected_functions addresses; do
   ap="$SOURCE/$name.ap"
   actual=$(shasum -a 256 "$ap" | awk '{print $1}')
 
@@ -47,19 +47,28 @@ while read -r name expected addresses; do
     exit 1
   fi
 
-  if ! rg -q 'WRITER_SCAN_TOTAL functions=[0-9]+ failures=0 candidates=[0-9]+ cap=1200' "$OUTDIR/$name/ghidra.log"; then
+  if ! rg -q "WRITER_SCAN_TOTAL functions=$expected_functions failures=0 candidates=[0-9]+ cap=1200" \
+    "$OUTDIR/$name/ghidra.log"; then
     echo "bounded writer scan did not complete cleanly for $name.ap" >&2
     exit 1
   fi
 
-  rg 'DumpAt:|WRITER_SCAN_TOTAL' "$OUTDIR/$name/ghidra.log"
+  if ! rg -q "RECORD_TAIL_REFERENCE_SCAN_TOTAL functions=$expected_functions failures=0 candidates=[0-9]+ literal_offsets=0x33\.\.0x37" \
+    "$OUTDIR/$name/ghidra.log"; then
+    echo "bounded record-tail reference scan did not complete cleanly for $name.ap" >&2
+    exit 1
+  fi
+
+  rg 'DumpAt:|WRITER_SCAN_TOTAL|RECORD_TAIL_REFERENCE_SCAN_TOTAL' "$OUTDIR/$name/ghidra.log"
+  rg 'RECORD_TAIL_REFERENCE_CANDIDATE.*pool=.*(0x9fc15|0x000f0000)' \
+    "$OUTDIR/$name/ghidra.log" || true
   rg 'WRITER_CANDIDATE.*pool=.*(0x9fc15|0x000f0000)' "$OUTDIR/$name/ghidra.log" || true
 done <<'INPUTS'
-config 5b5687c00880e691500c7abbfba43dab51ae0f95d2203f74aced2e8d56357580 0x40054ccc,0x40054f38,0x40054f84,0x40dd4c00,0x40dd4fe8
-mengine b569605e9f66ef94023cf82d665ae119f6bbb7ed0c9d8f5e6c5be867ce91be49 0x60050d00,0x601d0d58
-music 662e379602707a9c4b0dcd6b94b591dd77c2b5f7a557fcb03b8c2a5c9b1baac3 0x40054ce8,0x40294dc0,0x40094d4c
-setting ad46a92fc0b12f58fdad3a7885502ef5e7481c7b2913fd7e28d46216d22a9ed7 0x40055200,0x402550b4
-mainmenu 1ef9b7a466a0f3a6bec8ce8654422c372fd68105ff94739077bfe34b435a1105 0x40014d74,0x40014fac,0x40154cec,0x40154f44
+config 5b5687c00880e691500c7abbfba43dab51ae0f95d2203f74aced2e8d56357580 342 0x40054ccc,0x40054f38,0x40054f84,0x40dd4c00,0x40dd4fe8
+mengine b569605e9f66ef94023cf82d665ae119f6bbb7ed0c9d8f5e6c5be867ce91be49 218 0x60050d00,0x601d0d58
+music 662e379602707a9c4b0dcd6b94b591dd77c2b5f7a557fcb03b8c2a5c9b1baac3 819 0x40054ce8,0x40294dc0,0x40094d4c
+setting ad46a92fc0b12f58fdad3a7885502ef5e7481c7b2913fd7e28d46216d22a9ed7 390 0x40055200,0x402550b4
+mainmenu 1ef9b7a466a0f3a6bec8ce8654422c372fd68105ff94739077bfe34b435a1105 531 0x40014d74,0x40014fac,0x40154cec,0x40154f44
 INPUTS
 
 echo "PERSISTENT DAE WRITERS STATIC SCAN PASS output=$OUTDIR"

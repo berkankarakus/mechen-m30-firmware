@@ -52,7 +52,15 @@ while read -r name expected expected_functions; do
     exit 1
   fi
 
-  rg 'WRITER_SCAN_TOTAL' "$OUTDIR/$name/ghidra.log"
+  if ! rg -q "RECORD_TAIL_REFERENCE_SCAN_TOTAL functions=$expected_functions failures=0 candidates=[0-9]+ literal_offsets=0x33\.\.0x37" \
+    "$OUTDIR/$name/ghidra.log"; then
+    echo "bounded record-tail reference scan did not complete cleanly for $name.ap" >&2
+    exit 1
+  fi
+
+  rg 'WRITER_SCAN_TOTAL|RECORD_TAIL_REFERENCE_SCAN_TOTAL' "$OUTDIR/$name/ghidra.log"
+  rg 'RECORD_TAIL_REFERENCE_CANDIDATE.*pool=.*(0x9fc15|0x000f0000)' \
+    "$OUTDIR/$name/ghidra.log" || true
   rg 'WRITER_CANDIDATE.*pool=.*(0x9fc15|0x000f0000)' \
     "$OUTDIR/$name/ghidra.log" || true
 done <<'INPUTS'
