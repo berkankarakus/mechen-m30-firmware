@@ -246,6 +246,8 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
             runCase(emulator, "count-0-equal-progress", 4, 0, 700, 700, true);
             runCase(emulator, "count-10-equal-progress", 4, 10, 700, 700, true);
             runCase(emulator, "count-11-equal-progress", 4, 11, 700, 700, false);
+            runCase(emulator, "count-12-equal-progress", 4, 12, 700, 700, false);
+            runCase(emulator, "count-255-equal-progress", 4, 255, 700, 700, false);
             runCase(emulator, "count-10-progress-differs", 4, 10, 699, 700, false);
             runCase(emulator, "count-10-not-playing", 3, 10, 700, 700, false);
 

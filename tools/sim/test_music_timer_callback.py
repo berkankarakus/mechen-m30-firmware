@@ -31,6 +31,8 @@ class MusicPeriodicCallbackTests(unittest.TestCase):
             (4, 0, 700, 700, True),
             (4, 10, 700, 700, True),
             (4, 11, 700, 700, False),
+            (4, 12, 700, 700, False),
+            (4, 255, 700, 700, False),
             (4, 10, 699, 700, False),
             (3, 10, 700, 700, False),
         )
@@ -51,10 +53,6 @@ class MusicPeriodicCallbackTests(unittest.TestCase):
                     ),
                     expected,
                 )
-
-    def test_event_200_gate_refuses_unprobed_counter_overflow_region(self):
-        with self.assertRaises(NotImplementedError):
-            should_set_music_event_200(4, 12, 700, 700)
 
     def test_sets_event_flag_on_every_invocation(self) -> None:
         state = MusicPeriodicCallbackState(0, 0, 0, 0, 0, 7)

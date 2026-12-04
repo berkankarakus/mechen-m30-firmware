@@ -100,9 +100,6 @@ def should_set_music_event_200(
     _validate_uint32(last_progress, "last_progress")
     _validate_uint32(current_progress, "current_progress")
 
-    if eof_counter > 11:
-        raise NotImplementedError("EOF event gating is probed only through counter 11")
-
     return (
         play_status == 4
         and eof_counter < 11
