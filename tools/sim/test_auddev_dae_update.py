@@ -262,6 +262,63 @@ class UnmodeledPathTests(unittest.TestCase):
         ]
         self.assertEqual(gains, [77, 52, -11, -25, -15, 25, 35])
 
+    def test_mode_two_frequency_adjustment_wraps_as_an_unsigned_halfword(self):
+        cases = (
+            (0xFFFF, -1, 0),
+            (0, 1, 0xFFFF),
+        )
+
+        for frequency, direction, expected in cases:
+            with self.subTest(frequency=frequency, direction=direction):
+                structure = bytearray(rock_structure(0))
+                structure[0x10:0x90] = bytes(BAND_BYTES)
+                structure[0x10:0x12] = frequency.to_bytes(2, "little")
+                structure[0x16:0x18] = (2).to_bytes(2, "little")
+                structure[0xC0:0xC2] = (1).to_bytes(2, "little", signed=True)
+                structure[0xC2:0xC4] = direction.to_bytes(2, "little", signed=True)
+
+                result = apply_dae_update(
+                    AudDevDaeState(),
+                    bytes(structure),
+                    44100,
+                )
+
+                adjusted_frequency = int.from_bytes(result.bands[0:2], "little")
+                self.assertEqual(adjusted_frequency, expected)
+
+    def test_mode_one_gain_adjustment_wraps_as_a_signed_halfword(self):
+        cases = (
+            (0x7FFF, 1, -0x8000),
+            (-0x8000, -1, 0x7FFF),
+        )
+
+        for gain, adjustment, expected in cases:
+            with self.subTest(gain=gain, adjustment=adjustment):
+                structure = bytearray(rock_structure(0))
+                structure[0x10:0x90] = bytes(BAND_BYTES)
+                structure[0x10:0x12] = (100).to_bytes(2, "little")
+                structure[0x14:0x16] = gain.to_bytes(2, "little", signed=True)
+                structure[0x16:0x18] = (1).to_bytes(2, "little")
+                structure[0xC4:0xC6] = (100).to_bytes(2, "little")
+                structure[0xC6:0xC8] = adjustment.to_bytes(
+                    2,
+                    "little",
+                    signed=True,
+                )
+
+                result = apply_dae_update(
+                    AudDevDaeState(),
+                    bytes(structure),
+                    44100,
+                )
+
+                adjusted_gain = int.from_bytes(
+                    result.bands[4:6],
+                    "little",
+                    signed=True,
+                )
+                self.assertEqual(adjusted_gain, expected)
+
     def test_mode_two_correction_adds_or_subtracts_frequency(self):
         for direction, expected_frequency in ((-1, 85), (1, 75)):
             with self.subTest(direction=direction):
