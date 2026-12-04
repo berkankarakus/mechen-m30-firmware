@@ -94,6 +94,13 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
             }
             if (pc == M10 || pc == M0F) {
                 long a0 = reg(e,"a0"), a1 = reg(e,"a1"), a2 = reg(e,"a2"), a3 = reg(e,"a3"), ra = reg(e,"ra");
+                if (order != null && pc == M10 && a0 == STAGE && a3 == 1) {
+                    order.add(String.format(
+                        "stage fill @0x%08x a0=0x%x a1=0x%x a2=0x%x a3=0x%x",
+                        pc, a0, a1, a2, a3
+                    ));
+                }
+
                 if (pc == M10) {
                     mod10calls++;
                     if (a3 == 0 && a2 <= 0x100) {
@@ -104,6 +111,11 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                         ));
                     }
                     else if (a3 == 1 && a2 <= 0x1000) {
+                        if (a0 == STAGE) {
+                            need(a1 == 0, "stage fill byte argument changed");
+                            need(a2 == 0x1000, "stage fill length changed");
+                        }
+
                         byte[] fill = new byte[(int)a2];
                         int fillValue = (int)a1;
                         if (a0 == STAGE && stageFillOverride >= 0) {
@@ -190,6 +202,23 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 long startStream = streamPos;
                 Map<String,Integer> c = run(e, 0xbfc31114L, p == 0, p == 0 ? firstOrder : null);
                 for (var en : c.entrySet()) total.merge(en.getKey(), en.getValue(), Integer::sum);
+                if (p == 0 && flag == 1 && pktLen == 270) {
+                    int fillIndex = -1;
+                    int fifoIndex = -1;
+                    for (int index = 0; index < firstOrder.size(); index++) {
+                        String call = firstOrder.get(index);
+                        if (call.startsWith("stage fill @")) {
+                            fillIndex = index;
+                        }
+                        else if (call.startsWith("fifo_read FUN_bfc318cc @")) {
+                            fifoIndex = index;
+                        }
+                    }
+
+                    need(fillIndex >= 0 && fifoIndex > fillIndex,
+                        "stage fill must precede the FIFO read");
+                }
+
                 long newOff = rd32(e, WOFF);
                 // independent expectation of the ring bytes this packet produced
                 int words = (pktLen >> 2) * 4;
