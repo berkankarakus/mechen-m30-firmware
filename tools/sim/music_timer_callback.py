@@ -83,6 +83,33 @@ def playback_start_counter(
     return counter
 
 
+def should_set_music_event_200(
+    play_status: int,
+    eof_counter: int,
+    last_progress: int,
+    current_progress: int,
+) -> bool:
+    """Apply the inner gate after its three external callbacks succeed.
+
+    The p-code probe fixes the cycle check and event poll returns to 1, and
+    the EOF handler return to ``0x8616``. This function does not model those
+    service results or the rest of the queueing path.
+    """
+    _validate_byte(play_status, "play_status")
+    _validate_byte(eof_counter, "eof_counter")
+    _validate_uint32(last_progress, "last_progress")
+    _validate_uint32(current_progress, "current_progress")
+
+    if eof_counter > 11:
+        raise NotImplementedError("EOF event gating is probed only through counter 11")
+
+    return (
+        play_status == 4
+        and eof_counter < 11
+        and last_progress == current_progress
+    )
+
+
 def _validate_byte(value: int, name: str) -> None:
     if not isinstance(value, int) or not 0 <= value <= 0xFF:
         raise ValueError(f"{name} must fit an unsigned byte")

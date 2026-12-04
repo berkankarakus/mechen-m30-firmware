@@ -9,6 +9,7 @@ from music_timer_callback import (
     MusicPeriodicCallbackState,
     advance_music_periodic_callback,
     playback_start_counter,
+    should_set_music_event_200,
 )
 
 
@@ -24,6 +25,36 @@ class MusicPeriodicCallbackTests(unittest.TestCase):
             playback_start_counter(0x7B, file_setup_succeeded=False),
             0x7B,
         )
+
+    def test_event_200_gate_checks_status_count_and_progress(self):
+        cases = (
+            (4, 0, 700, 700, True),
+            (4, 10, 700, 700, True),
+            (4, 11, 700, 700, False),
+            (4, 10, 699, 700, False),
+            (3, 10, 700, 700, False),
+        )
+
+        for play_status, counter, last_progress, current_progress, expected in cases:
+            with self.subTest(
+                play_status=play_status,
+                counter=counter,
+                last_progress=last_progress,
+                current_progress=current_progress,
+            ):
+                self.assertEqual(
+                    should_set_music_event_200(
+                        play_status,
+                        counter,
+                        last_progress,
+                        current_progress,
+                    ),
+                    expected,
+                )
+
+    def test_event_200_gate_refuses_unprobed_counter_overflow_region(self):
+        with self.assertRaises(NotImplementedError):
+            should_set_music_event_200(4, 12, 700, 700)
 
     def test_sets_event_flag_on_every_invocation(self) -> None:
         state = MusicPeriodicCallbackState(0, 0, 0, 0, 0, 7)
