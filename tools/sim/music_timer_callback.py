@@ -89,11 +89,12 @@ def should_set_music_event_200(
     last_progress: int,
     current_progress: int,
 ) -> bool:
-    """Apply the inner gate after its three external callbacks succeed.
+    """Apply the inner gate after its cycle and event polls return one.
 
-    The p-code probe fixes the cycle check and event poll returns to 1, and
-    the EOF handler return to ``0x8616``. This function does not model those
-    service results or the rest of the queueing path.
+    The p-code probe fixes the cycle check and event poll returns to 1. It
+    forces the event-dispatch call to return ``0x8616`` only to exit the loop;
+    that is not a measured return from the real event handler. This function
+    does not model those service results or the rest of the queueing path.
     """
     _validate_byte(play_status, "play_status")
     _validate_byte(eof_counter, "eof_counter")

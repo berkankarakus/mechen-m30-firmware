@@ -16,7 +16,7 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
     private static final long ENTRY = 0x4011508cL;
     private static final long CYCLE_CHECK = 0x40115328L;
     private static final long EVENT_POLL = 0xbfc16ae8L;
-    private static final long EOF_EVENT_HANDLER = 0x40194fa8L;
+    private static final long EVENT_DISPATCH = 0x40194fa8L;
     private static final long STOP = 0x700300L;
     private static final long RAM = 0x9fc14000L;
     private static final int RAM_SIZE = 0x8000;
@@ -206,7 +206,7 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
                 continue;
             }
 
-            if (pc == EOF_EVENT_HANDLER) {
+            if (pc == EVENT_DISPATCH) {
                 eofHandlerCalls++;
                 returnFromSyntheticCall(emulator, 0x8616);
                 continue;
@@ -252,7 +252,8 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
             runCase(emulator, "count-10-not-playing", 3, 10, 700, 700, false);
 
             println("MUSIC EOF QUEUE P-CODE PASS event=0x200 condition=status4-and-counter<11-and-progress-equal");
-            println("SYNTHETIC cycle-check=return1 event-poll=return1 eof-handler=return0x8616 ram=initialized");
+            println("SYNTHETIC cycle-check=return1 event-poll=return1 "
+                + "event-dispatch=forced-return0x8616-to-exit-loop ram=initialized");
         }
         finally {
             emulator.dispose();
