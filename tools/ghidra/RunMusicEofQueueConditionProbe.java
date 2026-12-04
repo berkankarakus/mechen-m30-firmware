@@ -18,6 +18,12 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
     private static final long EVENT_POLL = 0xbfc16ae8L;
     private static final long EVENT_DISPATCH = 0x40194fa8L;
     private static final long PLAYBACK_EVENT_HANDLER = 0x400d4edcL;
+    private static final long SHARED_SERVICE_ENTRY = 0xbfc16408L;
+    private static final long STATUS_INIT_STUB = 0xbfc164b0L;
+    private static final long STATUS_SNAPSHOT_STUB = 0xbfc164dcL;
+    private static final long MODE4_HANDLER = 0x40494e94L;
+    private static final long ADVANCE_UI_HANDLER = 0x405151a0L;
+    private static final long END_NOTICE_HANDLER = 0x40394eb4L;
     private static final long STOP = 0x700300L;
     private static final long RAM = 0x9fc14000L;
     private static final int RAM_SIZE = 0x8000;
@@ -153,7 +159,8 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
         long currentProgress,
         boolean expectedQueued,
         long initialEventFlags,
-        boolean expectPlaybackEventHandler
+        boolean expectPlaybackEventHandler,
+        boolean executePlaybackEventHandler
     )
         throws Exception {
         emulator.writeMemory(address(RAM), new byte[RAM_SIZE]);
@@ -162,6 +169,10 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
         writeWord(emulator, LAST_PROGRESS, lastProgress);
         writeWord(emulator, CURRENT_PROGRESS, currentProgress);
         writeWord(emulator, EVENT_FLAGS, initialEventFlags);
+        writeWord(emulator, 0x9fc1541cL, 10);
+        writeByte(emulator, 0x9fc15719L, 4);
+        writeByte(emulator, 0x9fc15738L, 2);
+        writeByte(emulator, 0x9fc15739L, 3);
 
         emulator.writeRegister("sp", STACK);
         emulator.writeRegister("ra", STOP | 1L);
@@ -175,9 +186,41 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
         int eventPollCalls = 0;
         int eventDispatchCalls = 0;
         int playbackEventHandlerCalls = 0;
+        int mode4HandlerCalls = 0;
+        int advanceUiCalls = 0;
+        int endNoticeCalls = 0;
+        int statusInitCalls = 0;
+        int statusSnapshotCalls = 0;
+        int sharedServiceCalls = 0;
+        StringBuilder sharedServiceSelectors = new StringBuilder();
+        long playbackHandlerReturnPc = 0;
 
         for (int step = 0; step < 10000; step++) {
             long pc = register(emulator, "pc") & ~1L;
+            if (executePlaybackEventHandler
+                && playbackHandlerReturnPc != 0
+                && pc == playbackHandlerReturnPc) {
+                long finalEventFlags = readWord(emulator, EVENT_FLAGS);
+                require(finalEventFlags == (initialEventFlags & ~EVENT_FLAG_200),
+                    String.format("%s handler return flags=%08x", label, finalEventFlags));
+                require(playbackEventHandlerCalls == 1 && mode4HandlerCalls == 1,
+                    label + " did not traverse one event handler and one mode-4 callback");
+                require(advanceUiCalls + endNoticeCalls == 1,
+                    label + " did not take exactly one mode-4 continuation");
+                require(sharedServiceCalls == 0,
+                    label + " unexpectedly entered a shared-service function");
+                println(String.format(
+                    "MUSIC EOF EVENT DISPATCH CHAIN PASS event=0x200 handler=0x%08x "
+                        + "mode4=0x%08x return=0x%08x flags=%08x advance-ui=%d "
+                        + "end-notice=%d status-services=%d/%d shared=%d[%s]",
+                    PLAYBACK_EVENT_HANDLER, MODE4_HANDLER, playbackHandlerReturnPc,
+                    finalEventFlags, advanceUiCalls, endNoticeCalls,
+                    statusInitCalls, statusSnapshotCalls, sharedServiceCalls,
+                    sharedServiceSelectors));
+
+                return;
+            }
+
             if (pc == STOP) {
                 long finalEventFlags = readWord(emulator, EVENT_FLAGS);
                 boolean actualQueued = (finalEventFlags & EVENT_FLAG_200) != 0;
@@ -200,14 +243,26 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
                     String.format("%s callback counts cycle/poll/dispatch/playback=%d/%d/%d/%d",
                         label, cycleCheckCalls, eventPollCalls, eventDispatchCalls,
                         playbackEventHandlerCalls));
-                require((register(emulator, "v0") & 0xffffL) == 0x8616,
+                long expectedReturn = 0x8616;
+                require((register(emulator, "v0") & 0xffffL) == expectedReturn,
                     String.format("%s returned 0x%04x", label,
                         register(emulator, "v0") & 0xffffL));
+                if (executePlaybackEventHandler) {
+                    require(mode4HandlerCalls == 1,
+                        label + " did not reach the real mode-4 handler entry exactly once");
+                    require(advanceUiCalls + endNoticeCalls == 1,
+                        label + " did not take exactly one mode-4 continuation");
+                }
                 println(String.format(
                     "MUSIC EOF LOOP CASE PASS name=%s flag200=%s remaining-flags=%08x "
-                        + "counter=%d status=%d last=%d current=%d playback-handler-calls=%d",
+                        + "counter=%d status=%d last=%d current=%d playback-handler-calls=%d "
+                        + "mode4-calls=%d advance-ui=%d end-notice=%d "
+                        + "status-service-calls=%d/%d shared-service=%d[%s]",
                     label, actualQueued, finalEventFlags, counter, playStatus,
-                    lastProgress, currentProgress, playbackEventHandlerCalls));
+                    lastProgress, currentProgress, playbackEventHandlerCalls,
+                    mode4HandlerCalls, advanceUiCalls, endNoticeCalls,
+                    statusInitCalls, statusSnapshotCalls,
+                    sharedServiceCalls, sharedServiceSelectors));
 
                 return;
             }
@@ -244,7 +299,79 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
                 long eventBuffer = register(emulator, "a1");
                 require(eventBuffer >= RAM && eventBuffer + 8 <= RAM + RAM_SIZE,
                     label + " passed an event buffer outside synthetic RAM");
-                returnFromSyntheticCall(emulator, 0x8616);
+
+                if (!executePlaybackEventHandler) {
+                    returnFromSyntheticCall(emulator, 0x8616);
+                    continue;
+                }
+
+                long returnAddress = register(emulator, "ra");
+                require((returnAddress & 1L) == 1L,
+                    label + " playback-handler return address is not MIPS16-tagged");
+                playbackHandlerReturnPc = returnAddress & ~1L;
+            }
+
+            if (executePlaybackEventHandler && pc == SHARED_SERVICE_ENTRY) {
+                long selector = register(emulator, "a2");
+                long a0 = register(emulator, "a0");
+                long a1 = register(emulator, "a1");
+                long a3 = register(emulator, "a3");
+                sharedServiceCalls++;
+                if (sharedServiceSelectors.length() > 0) {
+                    sharedServiceSelectors.append(',');
+                }
+                sharedServiceSelectors.append(String.format("%03x", selector));
+
+                if (selector == 0x32d) {
+                    require(a0 == 0 && a1 == PLAY_STATUS,
+                        String.format("unexpected status query: %08x/%08x", a0, a1));
+                }
+                else if (selector == 0x32e) {
+                    require(a0 == 0 && a1 >= RAM && a1 + 8 <= RAM + RAM_SIZE,
+                        String.format("unexpected progress query: %08x/%08x", a0, a1));
+                    writeWord(emulator, a1, currentProgress);
+                    writeWord(emulator, a1 + 4, 0);
+                }
+                else {
+                    throw new Exception(String.format(
+                        "unexpected shared-service selector 0x%03x args=%08x/%08x/%08x",
+                        selector, a0, a1, a3
+                    ));
+                }
+
+                println(String.format(
+                    "MUSIC EOF SHARED SERVICE selector=%03x args=%08x/%08x/%08x",
+                    selector, a0, a1, a3));
+                returnFromSyntheticCall(emulator, 0);
+                continue;
+            }
+
+            if (executePlaybackEventHandler && pc == STATUS_INIT_STUB) {
+                statusInitCalls++;
+                returnFromSyntheticCall(emulator, 0);
+                continue;
+            }
+
+            if (executePlaybackEventHandler && pc == STATUS_SNAPSHOT_STUB) {
+                statusSnapshotCalls++;
+                writeWord(emulator, register(emulator, "a0"), 100);
+                returnFromSyntheticCall(emulator, 0);
+                continue;
+            }
+
+            if (executePlaybackEventHandler && pc == MODE4_HANDLER) {
+                mode4HandlerCalls++;
+            }
+
+            if (executePlaybackEventHandler && pc == ADVANCE_UI_HANDLER) {
+                advanceUiCalls++;
+                returnFromSyntheticCall(emulator, 0);
+                continue;
+            }
+
+            if (executePlaybackEventHandler && pc == END_NOTICE_HANDLER) {
+                endNoticeCalls++;
+                returnFromSyntheticCall(emulator, 0);
                 continue;
             }
 
@@ -280,26 +407,28 @@ public class RunMusicEofQueueConditionProbe extends GhidraScript {
             );
 
             runCase(emulator, "count-0-equal-progress", 4, 0, 700, 700,
-                true, 0, false);
+                true, 0, false, false);
             runCase(emulator, "count-10-equal-progress", 4, 10, 700, 700,
-                true, 0, false);
+                true, 0, false, false);
             runCase(emulator, "count-11-equal-progress", 4, 11, 700, 700,
-                false, 0, false);
+                false, 0, false, false);
             runCase(emulator, "count-12-equal-progress", 4, 12, 700, 700,
-                false, 0, false);
+                false, 0, false, false);
             runCase(emulator, "count-255-equal-progress", 4, 255, 700, 700,
-                false, 0, false);
+                false, 0, false, false);
             runCase(emulator, "count-10-progress-differs", 4, 10, 699, 700,
-                false, 0, false);
+                false, 0, false, false);
             runCase(emulator, "count-10-not-playing", 3, 10, 700, 700,
-                false, 0, false);
+                false, 0, false, false);
             runCase(emulator, "pending-bit200-dispatches-playback-handler", 4, 10,
-                700, 700, false, 0x220, true);
+                700, 700, false, 0x220, true, false);
+            runCase(emulator, "pending-bit200-executes-playback-handler", 4, 10,
+                700, 700, false, 0x4200, true, true);
 
             println("MUSIC EOF QUEUE P-CODE PASS event=0x200 condition=status4-and-counter<11-and-progress-equal");
             println("SYNTHETIC cycle-check=return1 event-poll=return1 "
                 + "event-dispatch=forced-return0x8616-to-exit-loop "
-                + "playback-event-handler=forced-return0x8616-on-pending-case ram=initialized");
+                + "playback-handler=synthetic-on-control-case-real-on-chain-case ram=initialized");
         }
         finally {
             emulator.dispose();

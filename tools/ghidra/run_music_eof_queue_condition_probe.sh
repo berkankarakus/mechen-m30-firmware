@@ -38,5 +38,7 @@ fi
 grep 'MUSIC EOF LOOP CASE PASS ' "$WORK/probe.log"
 grep -F 'MUSIC EOF QUEUE P-CODE PASS event=0x200 condition=status4-and-counter<11-and-progress-equal' \
   "$WORK/probe.log"
-grep -F 'SYNTHETIC cycle-check=return1 event-poll=return1 event-dispatch=forced-return0x8616-to-exit-loop playback-event-handler=forced-return0x8616-on-pending-case ram=initialized' \
+grep -F 'MUSIC EOF EVENT DISPATCH CHAIN PASS event=0x200 handler=0x400d4edc mode4=0x40494e94' \
+  "$WORK/probe.log"
+grep -F 'SYNTHETIC cycle-check=return1 event-poll=return1 event-dispatch=forced-return0x8616-to-exit-loop playback-handler=synthetic-on-control-case-real-on-chain-case ram=initialized' \
   "$WORK/probe.log"
