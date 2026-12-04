@@ -116,12 +116,13 @@ class MusicPeriodicCallbackTests(unittest.TestCase):
             STATUS_FLAG_PHASE_COMPLETE | STATUS_FLAG_STATUS_QUALIFIED,
         )
 
-    def test_counter_overflow_and_unobserved_phase_are_rejected(self) -> None:
+    def test_counter_wraps_as_an_unsigned_byte(self) -> None:
         overflow_state = MusicPeriodicCallbackState(3, 0, 0, 4, 0, 0xFF)
-        invalid_phase_state = MusicPeriodicCallbackState(4, 0, 0, 0, 0, 0)
 
-        with self.assertRaises(ValueError):
-            advance_music_periodic_callback(overflow_state)
+        self.assertEqual(advance_music_periodic_callback(overflow_state).counter, 0)
+
+    def test_unobserved_phase_is_rejected(self) -> None:
+        invalid_phase_state = MusicPeriodicCallbackState(4, 0, 0, 0, 0, 0)
 
         with self.assertRaises(ValueError):
             advance_music_periodic_callback(invalid_phase_state)

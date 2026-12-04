@@ -187,16 +187,17 @@ public class RunMusicEofCounterProbe extends GhidraScript {
     private void runCase(
         EmulatorHelper emulator,
         int status,
+        int initialCounter,
         int gate,
         long auxiliaryFlags,
         int expectedCounter,
         long expectedStatusFlags
     ) throws Exception {
-        initialize(emulator, status, 7, gate, auxiliaryFlags);
+        initialize(emulator, status, initialCounter, gate, auxiliaryFlags);
 
         for (int tick = 1; tick <= 3; tick++) {
             invoke(emulator);
-            require(readByte(emulator, EOF_COUNTER) == 7,
+            require(readByte(emulator, EOF_COUNTER) == initialCounter,
                 "counter changed before the four-callback phase wrapped");
             require(readByte(emulator, COUNTER_PHASE) == tick,
                 "timer callback phase did not advance once");
@@ -241,16 +242,18 @@ public class RunMusicEofCounterProbe extends GhidraScript {
                 BigInteger.ONE
             );
 
-            runCase(emulator, 0, 0, 0, 7, 0x480);
-            runCase(emulator, 1, 1, 0, 7, 0x480);
-            runCase(emulator, 2, 1, 0, 7, 0x490);
-            runCase(emulator, 3, 0, 0, 7, 0x480);
-            runCase(emulator, 3, 1, 0, 7, 0x490);
-            runCase(emulator, 3, 1, 0x20, 7, 0x4b0);
-            runCase(emulator, 4, 0, 0, 8, 0x480);
+            runCase(emulator, 0, 7, 0, 0, 7, 0x480);
+            runCase(emulator, 1, 7, 1, 0, 7, 0x480);
+            runCase(emulator, 2, 7, 1, 0, 7, 0x490);
+            runCase(emulator, 3, 7, 0, 0, 7, 0x480);
+            runCase(emulator, 3, 7, 1, 0, 7, 0x490);
+            runCase(emulator, 3, 7, 1, 0x20, 7, 0x4b0);
+            runCase(emulator, 4, 7, 0, 0, 8, 0x480);
+            runCase(emulator, 4, 0xff, 0, 0, 0, 0x480);
 
             println("MUSIC EOF COUNTER P-CODE PASS callback=0xbfc16818 "
-                + "phase-wrap=4 status4-increments=1 statuses0-3-increments=0 "
+                + "phase-wrap=4 status4-increments=1 byte-counter-wrap=ff-to-00 "
+                + "statuses0-3-increments=0 "
                 + "status-flags=0x80|0x400 conditional-flag=0x10 "
                 + "timer-period-ms=250 source=music.ap firmware-code=real "
                 + "timer-registration=static");

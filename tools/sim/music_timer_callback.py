@@ -27,8 +27,8 @@ def advance_music_periodic_callback(
 ) -> MusicPeriodicCallbackState:
     """Apply one observed callback invocation; timer registration is external.
 
-    The p-code probe covers phase values 0..3 with a counter value of 7. It
-    does not model the ROM timer service or counter overflow.
+    The p-code probe covers phase values 0..3 and verifies the byte counter's
+    wrap from 0xff to 0. It does not model the ROM timer service.
     """
     _validate_byte(state.phase, "phase")
     _validate_uint32(state.event_flags, "event_flags")
@@ -45,9 +45,6 @@ def advance_music_periodic_callback(
     next_counter = state.counter
 
     if next_phase == CALLBACK_PHASES_PER_STATUS_UPDATE:
-        if state.counter == 0xFF and state.play_status == 4:
-            raise ValueError("counter overflow behavior is not modeled")
-
         next_phase = 0
         next_status_flags |= STATUS_FLAG_PHASE_COMPLETE
 
@@ -55,7 +52,7 @@ def advance_music_periodic_callback(
             next_status_flags |= STATUS_FLAG_STATUS_QUALIFIED
 
         if state.play_status == 4:
-            next_counter += 1
+            next_counter = (state.counter + 1) & 0xFF
 
     return MusicPeriodicCallbackState(
         phase=next_phase,
