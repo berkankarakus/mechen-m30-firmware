@@ -164,6 +164,12 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
             Map<String,Integer> c0 = run(e, 0xbfc31114L, false, null);
             println(String.format("ISO %s control event-bit-clear: producer-entries=%d", label, c0.getOrDefault("producer FUN_bfc30dc4", 0)));
 
+            if (flag == 1 && pktLen == 270) {
+                // Seed the unread tail after the control call; only the packet path can clear it.
+                w8(e, STAGE + 268, 0xa5);
+                w8(e, STAGE + 269, 0x5a);
+            }
+
             int dmaAt = -1; int wraps = 0; int bad = 0;
             List<String> firstOrder = new ArrayList<>();
             Map<String,Integer> total = new LinkedHashMap<>();
@@ -249,8 +255,10 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         mode("16bit-len200", 0, 200, 150, 70);
         streamPos = 0; mod10calls = 0;
         mode("24bit-len288", 1, 288, 80, 18);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-len270", 1, 270, 90, 19);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=3 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=4 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }

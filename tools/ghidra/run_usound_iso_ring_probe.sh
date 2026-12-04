@@ -41,6 +41,7 @@ for marker in \
   'ISO 16bit-len192 result: packets=150 pktLen=192 ring-advance/pkt=192 dma-at=73 wraps=1 byte-mismatch-packets=0' \
   'ISO 16bit-len200 result: packets=150 pktLen=200 ring-advance/pkt=200 dma-at=70 wraps=1 byte-mismatch-packets=0' \
   'ISO 24bit-len288 result: packets=80 pktLen=288 ring-advance/pkt=384 dma-at=18 wraps=1 byte-mismatch-packets=0' \
+  'ISO 24bit-len270 result: packets=90 pktLen=270 ring-advance/pkt=360 dma-at=19 wraps=1 byte-mismatch-packets=0' \
   'USOUND ISO RING PROBE PASS'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
