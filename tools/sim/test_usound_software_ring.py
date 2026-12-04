@@ -54,11 +54,35 @@ class UsoundSoftwareRingTests(unittest.TestCase):
         registers = build_dma_start_registers(1)
         self.assertEqual(registers.channel_control, 0x8B03)
         self.assertEqual(registers.size_register, 0x1B90)
+        self.assertEqual(
+            registers.register_values,
+            (
+                (0xC00C0004, 0x404),
+                (0xC00C0008, 0x404),
+                (0xC00C0044, 0x9FC24000),
+                (0xC00C0054, 0x1B90),
+                (0xC00C0040, 0x8B03),
+            ),
+        )
 
         completion = ring.complete_dma(clock_control=0xA5, dma_control=0)
         self.assertEqual(ring.available, 0x60)
         self.assertEqual(ring.ready_signal, 1)
         self.assertEqual(completion.clock_control, 0xA4)
+
+    def test_direct_dma_register_values_use_observed_usound_addresses(self) -> None:
+        registers = build_dma_start_registers(0)
+
+        self.assertEqual(
+            registers.register_values,
+            (
+                (0xC00C0004, 0x404),
+                (0xC00C0008, 0x404),
+                (0xC00C0044, 0x9FC24000),
+                (0xC00C0054, 0x3720),
+                (0xC00C0040, 0x4B03),
+            ),
+        )
 
     def test_ready_edge_uses_format_specific_threshold(self) -> None:
         direct = SoftwareRing()

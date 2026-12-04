@@ -132,6 +132,14 @@ event_loop:
 	li	$t2, 0x3720
 	bne	$t1, $t2, fail_dma_size
 	 nop
+	lw	$t1, 0x04($t0)
+	li	$t2, 0x404
+	bne	$t1, $t2, fail_dma_common_04
+	 nop
+	lw	$t1, 0x08($t0)
+	li	$t2, 0x404
+	bne	$t1, $t2, fail_dma_common_08
+	 nop
 
 	/* Producer DMA ring is distinct from the USB input staging buffer. */
 	lui	$t0, 0x8008
@@ -274,6 +282,14 @@ fail_dma_size:
 	la	$a0, dma_size_text
 	b	fail
 	 nop
+fail_dma_common_04:
+	la	$a0, dma_common_04_text
+	b	fail
+	 nop
+fail_dma_common_08:
+	la	$a0, dma_common_08_text
+	b	fail
+	 nop
 fail_producer_data:
 	or	$s2, $t0, $zero
 	or	$s3, $t1, $zero
@@ -401,6 +417,10 @@ dma_address_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL dma-address\r\n"
 dma_size_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL dma-size\r\n"
+dma_common_04_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL dma-common-04\r\n"
+dma_common_08_text:
+	.asciz	"REAL USOUND EVENT-DMA FAIL dma-common-08\r\n"
 producer_data_text:
 	.asciz	"REAL USOUND EVENT-DMA FAIL producer-ring-data\r\n"
 expanded_offset_text:

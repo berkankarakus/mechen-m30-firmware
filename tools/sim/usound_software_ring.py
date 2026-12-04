@@ -16,6 +16,11 @@ CLOCK_CONTROL_MASK = 0x03
 CLOCK_CONTROL_CLEAR_THRESHOLD = 4410
 CLOCK_CONTROL_SET_THRESHOLD = 9703
 DMA_RING_ADDRESS = 0x9FC24000
+DMA_CHANNEL_CONTROL_ADDRESS = 0xC00C0040
+DMA_RING_POINTER_ADDRESS = 0xC00C0044
+DMA_SIZE_ADDRESS = 0xC00C0054
+DMA_COMMON_CONTROL_04_ADDRESS = 0xC00C0004
+DMA_COMMON_CONTROL_08_ADDRESS = 0xC00C0008
 DMA_COMMON_CONTROL_BITS = 0x404
 DMA_START_BIT = 0x01
 DMA_16BIT_CHANNEL_CONTROL = 0x4B02
@@ -26,13 +31,29 @@ DMA_24BIT_SIZE_REGISTER = 7056
 
 @dataclass(frozen=True)
 class DmaStartRegisters:
-    """Recovered register values written when the software ring is started."""
+    """Recovered values for the observed USB Audio MMIO addresses."""
 
     address: int
     channel_control: int
     size_register: int
     common_control_04: int
     common_control_08: int
+
+    @property
+    def register_values(self) -> tuple[tuple[int, int], ...]:
+        """Return the modeled final values keyed by observed MMIO address.
+
+        These addresses and values come from the USOUND driver. This snapshot
+        does not assign silicon-level register meanings or model write order.
+        """
+
+        return (
+            (DMA_COMMON_CONTROL_04_ADDRESS, self.common_control_04),
+            (DMA_COMMON_CONTROL_08_ADDRESS, self.common_control_08),
+            (DMA_RING_POINTER_ADDRESS, self.address),
+            (DMA_SIZE_ADDRESS, self.size_register),
+            (DMA_CHANNEL_CONTROL_ADDRESS, self.channel_control),
+        )
 
 
 @dataclass(frozen=True)
@@ -50,7 +71,7 @@ def build_dma_start_registers(
     common_control_04: int = 0,
     common_control_08: int = 0,
 ) -> DmaStartRegisters:
-    """Return the observed register writes for the ring's DMA start path.
+    """Return the observed final register values for the ring's DMA path.
 
     Only ``format_flag == 1`` selects the 24-bit register values. The size
     register is kept as a raw value; its hardware unit is unresolved.
