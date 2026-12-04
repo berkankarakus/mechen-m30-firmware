@@ -273,13 +273,19 @@ public class RunMusicEofEventHandlerProbe extends GhidraScript {
             require(mode4Calls == (expectMode4 ? 1 : 0),
                 String.format("%s mode-4 continuation calls=%d expected=%d",
                     label, mode4Calls, expectMode4 ? 1 : 0));
+            long handlerReturn = register(emulator, "v0");
+            long expectedReturn = expectMode4 ? 0x1234 : 0;
+            require(handlerReturn == expectedReturn,
+                String.format("%s return=%08x expected=%08x",
+                    label, handlerReturn, expectedReturn));
 
             println(String.format(
                 "MUSIC EOF EVENT CASE PASS name=%s input-flags=%08x progress=%08x "
-                    + "cells=%08x/%08x callback-flags=%08x mode4-calls=%d services=%s steps=%d",
+                    + "cells=%08x/%08x callback-flags=%08x mode4-calls=%d "
+                    + "return=%04x services=%s steps=%d",
                 label, stateFlags, progress, readWord(emulator, CURRENT_PROGRESS),
                 readWord(emulator, LAST_PROGRESS), readWord(emulator, CALLBACK_FLAGS),
-                mode4Calls, serviceCalls, steps));
+                mode4Calls, handlerReturn & 0xffffL, serviceCalls, steps));
         }
         finally {
             emulator.dispose();
