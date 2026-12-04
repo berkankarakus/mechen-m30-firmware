@@ -1,6 +1,7 @@
 import unittest
 
 from usound_format import expand_three_to_four
+from usound_fifo import READ_DATA_MODE, WordPortTransfer
 from usound_software_ring import (
     DIRECT_READY_THRESHOLD,
     DMA_RING_ADDRESS,
@@ -34,6 +35,38 @@ class UsoundSoftwareRingTests(unittest.TestCase):
         ring.produce(bytes((1, 2, 3)), expanded=True)
         self.assertEqual(ring.data[:4], expand_three_to_four(bytes((1, 2, 3))))
         self.assertEqual(ring.available, 4)
+
+    def test_24bit_partial_fifo_word_uses_zeroed_staging_tail(self) -> None:
+        packet = bytes(index & 0xFF for index in range(270))
+        stage = bytearray(b"\xa5" * len(packet))
+        # The probe models module-0x10 a3=1 as memset; this service stays synthetic.
+        stage[:] = bytes(len(stage))
+
+        words = [
+            int.from_bytes(packet[offset : offset + 4], byteorder="little")
+            for offset in range(0, len(packet) & ~3, 4)
+        ]
+        destination_words = [0] * len(words)
+        port = WordPortTransfer(data_reads=words.copy())
+
+        self.assertEqual(len(words), 67)
+        self.assertEqual(
+            port.transfer(READ_DATA_MODE, destination_words, len(packet)),
+            len(words),
+        )
+        for index, word in enumerate(destination_words):
+            offset = index * 4
+            stage[offset : offset + 4] = word.to_bytes(4, byteorder="little")
+
+        self.assertEqual(stage, packet[:268] + bytes(2))
+
+        expanded = expand_three_to_four(bytes(stage))
+        self.assertEqual(len(expanded), 360)
+        self.assertEqual(expanded[-4:], bytes((0, packet[267], 0, 0)))
+
+        ring = SoftwareRing()
+        ring.produce(expanded, expanded=False)
+        self.assertEqual(ring.data[:360], expanded)
 
     def test_expanded_stream_matches_the_qemu_24_bit_ring_and_dma_path(self) -> None:
         ring = SoftwareRing()
