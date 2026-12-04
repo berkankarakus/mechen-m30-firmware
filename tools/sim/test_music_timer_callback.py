@@ -8,10 +8,23 @@ from music_timer_callback import (
     STATUS_FLAG_STATUS_QUALIFIED,
     MusicPeriodicCallbackState,
     advance_music_periodic_callback,
+    playback_start_counter,
 )
 
 
 class MusicPeriodicCallbackTests(unittest.TestCase):
+    def test_successful_playback_start_resets_only_eof_counter(self) -> None:
+        self.assertEqual(
+            playback_start_counter(0x7B, file_setup_succeeded=True),
+            0,
+        )
+
+    def test_failed_playback_start_preserves_eof_counter(self) -> None:
+        self.assertEqual(
+            playback_start_counter(0x7B, file_setup_succeeded=False),
+            0x7B,
+        )
+
     def test_sets_event_flag_on_every_invocation(self) -> None:
         state = MusicPeriodicCallbackState(0, 0, 0, 0, 0, 7)
 

@@ -66,6 +66,23 @@ def advance_music_periodic_callback(
     )
 
 
+def playback_start_counter(
+    counter: int,
+    *,
+    file_setup_succeeded: bool,
+) -> int:
+    """Return the observed EOF counter result without modeling other state."""
+    if not isinstance(file_setup_succeeded, bool):
+        raise ValueError("file_setup_succeeded must be a bool")
+
+    _validate_byte(counter, "counter")
+
+    if file_setup_succeeded:
+        return 0
+
+    return counter
+
+
 def _validate_byte(value: int, name: str) -> None:
     if not isinstance(value, int) or not 0 <= value <= 0xFF:
         raise ValueError(f"{name} must fit an unsigned byte")
