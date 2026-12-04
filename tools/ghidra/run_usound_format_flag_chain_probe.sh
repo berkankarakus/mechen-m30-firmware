@@ -39,8 +39,10 @@ JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Duser.home=$WORK/home}" \
 for marker in \
   'FlatLoad: bytes=9904 functions=46' \
   'FLAG flag0 2 setup+descriptor: interfaces=1 subframe=2 resolution=16 max-packet=200' \
+  'FLAG flag0 2b GET_CUR: returned-rate=48000 descriptor-rate=48000' \
   'FLAG flag0 5 DMA: packet-number=74 conversion=16-bit control=0x4b03 address=0x9fc24000 size=0x3720' \
   'FLAG flag1 2 setup+descriptor: interfaces=1 subframe=3 resolution=24 max-packet=800' \
+  'FLAG flag1 2b GET_CUR: returned-rate=96000 descriptor-rate=96000' \
   'FLAG flag1 5 DMA: packet-number=19 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
   'USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=2 memcpy-memset-kernel-returns-fifo-mmio=synthetic'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
@@ -50,5 +52,5 @@ for marker in \
   fi
 done
 
-grep -E 'FLAG flag[01] (1 writer|2 setup|3 SET_CONFIGURATION|4 SET_INTERFACE|5 DMA:)' "$WORK/run.log"
+grep -E 'FLAG flag[01] (1 writer|2 setup|2b GET_CUR|3 SET_CONFIGURATION|4 SET_INTERFACE|5 DMA:)' "$WORK/run.log"
 echo "USOUND FORMAT FLAG CHAIN PASS cases=2 real-mips16=1 synthetic-copy-fifo-mmio=1"

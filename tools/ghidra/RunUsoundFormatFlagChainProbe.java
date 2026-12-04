@@ -160,6 +160,26 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
                 rb(e, d + 0x36), rb(e, d + 0x58), rb(e, d + 0x59), descriptorPacket
             ));
 
+            // GET_CUR must expose the rate selected into the descriptor above.
+            w(e, 0xc0080180L, 0xa2, 0x81, 0, 1, 1, 0, 3, 0);
+            exec(e, 0xbfc303c4L, 0, 0, 0, 0);
+            long returnedRate = rb(e, 0xc0080100L)
+                | ((long)rb(e, 0xc0080101L) << 8)
+                | ((long)rb(e, 0xc0080102L) << 16);
+            long descriptorRate = rb(e, d + 0x5b)
+                | ((long)rb(e, d + 0x5c) << 8)
+                | ((long)rb(e, d + 0x5d) << 16);
+            long expectedRate = v == 0 ? 48_000 : 96_000;
+            need(descriptorRate == expectedRate,
+                label + ": descriptor contains an unexpected sample rate " + descriptorRate);
+            need(returnedRate == descriptorRate,
+                label + ": GET_CUR differs from descriptor sample rate " + returnedRate);
+            report(label, String.format(
+                "2b GET_CUR: returned-rate=%d descriptor-rate=%d",
+                returnedRate,
+                descriptorRate
+            ));
+
             // 3. SET_CONFIGURATION (standard, device): type 0, bRequest 9
             w(e, 0xc0080180L, 0x00); w(e, 0xc0080181L, 0x09); w(e, 0xc0080182L, 1, 0); w(e, 0xc0080184L, 0, 0); w(e, 0xc0080186L, 0, 0);
             w(e, 0xc00801e2L, 0xee); w(e, 0xc00801e3L, 0xee);
