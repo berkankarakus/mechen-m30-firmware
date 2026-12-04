@@ -155,9 +155,16 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
             int descriptorPacket = rb(e, d + 0x65) | (rb(e, d + 0x66) << 8);
             need(descriptorPacket == expectedPacket,
                 label + ": unexpected descriptor maximum packet size");
+            int endpointAttributes = rb(e, d + 0x64);
+            int classEndpointAttributes = rb(e, d + 0x6d);
+            need(endpointAttributes == 0x09,
+                label + ": expected adaptive isochronous OUT endpoint attributes");
+            need((classEndpointAttributes & 0x80) == 0,
+                label + ": descriptor unexpectedly requires max-size packets only");
             report(label, String.format(
-                "2 setup+descriptor: interfaces=%d subframe=%d resolution=%d max-packet=%d",
-                rb(e, d + 0x36), rb(e, d + 0x58), rb(e, d + 0x59), descriptorPacket
+                "2 setup+descriptor: interfaces=%d subframe=%d resolution=%d max-packet=%d endpoint-attributes=0x%02x class-endpoint-attributes=0x%02x short-packets=allowed",
+                rb(e, d + 0x36), rb(e, d + 0x58), rb(e, d + 0x59), descriptorPacket,
+                endpointAttributes, classEndpointAttributes
             ));
 
             // GET_CUR must expose the rate selected into the descriptor above.
@@ -253,6 +260,6 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
         streamPos = 0;
         chain("flag1", 1, 288, 200);
         println("USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=2 memcpy-memset-kernel-returns-fifo-mmio=synthetic");
+            + " cases=2 short-packets=descriptor-verified memcpy-memset-kernel-returns-fifo-mmio=synthetic");
     }
 }

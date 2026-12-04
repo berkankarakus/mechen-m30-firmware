@@ -183,10 +183,11 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
             Map<String,Integer> c0 = run(e, 0xbfc31114L, false, null);
             println(String.format("ISO %s control event-bit-clear: producer-entries=%d", label, c0.getOrDefault("producer FUN_bfc30dc4", 0)));
 
-            if (flag == 1 && pktLen == 270) {
+            if (flag == 1 && pktLen % 4 != 0) {
                 // Seed the unread tail after the control call; only the packet path can clear it.
-                w8(e, STAGE + 268, 0x3c);
-                w8(e, STAGE + 269, 0x5a);
+                int readLength = (pktLen >> 2) * 4;
+                w8(e, STAGE + readLength, 0x3c);
+                w8(e, STAGE + readLength + 1, 0x5a);
             }
 
             int dmaAt = -1; int wraps = 0; int bad = 0;
@@ -202,7 +203,7 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 long startStream = streamPos;
                 Map<String,Integer> c = run(e, 0xbfc31114L, p == 0, p == 0 ? firstOrder : null);
                 for (var en : c.entrySet()) total.merge(en.getKey(), en.getValue(), Integer::sum);
-                if (p == 0 && flag == 1 && pktLen == 270) {
+                if (p == 0 && flag == 1 && pktLen % 4 != 0) {
                     int fillIndex = -1;
                     int fifoIndex = -1;
                     for (int index = 0; index < firstOrder.size(); index++) {
@@ -311,8 +312,12 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         mode("24bit-len270", 1, 270, 90, 19, -1);
         streamPos = 0; mod10calls = 0;
         mode("24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-95frames-len570", 1, 570, 38, 9, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("24bit-97frames-len582", 1, 582, 37, 9, -1);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=6 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=8 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }

@@ -45,7 +45,11 @@ for marker in \
   'ISO 24bit-len270 result: packets=90 pktLen=270 ring-advance/pkt=360 dma-at=19 wraps=1 byte-mismatch-packets=0' \
   'ISO 24bit-len270-fill-a5 first-packet final-group=00 0b a5 a5 source-fill=synthetic-0xa5' \
   'ISO 24bit-len270-fill-a5 result: packets=90 pktLen=270 ring-advance/pkt=360 dma-at=19 wraps=1 byte-mismatch-packets=0' \
-  'USOUND ISO RING PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=6 real-mips16=1 fifo-mmio-kernel-services=synthetic'; do
+  'ISO 24bit-95frames-len570 first-packet final-group=00 37 00 00 source-fill=module-argument' \
+  'ISO 24bit-95frames-len570 result: packets=38 pktLen=570 ring-advance/pkt=760 dma-at=9 wraps=1 byte-mismatch-packets=0' \
+  'ISO 24bit-97frames-len582 first-packet final-group=00 43 00 00 source-fill=module-argument' \
+  'ISO 24bit-97frames-len582 result: packets=37 pktLen=582 ring-advance/pkt=776 dma-at=9 wraps=1 byte-mismatch-packets=0' \
+  'USOUND ISO RING PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=8 real-mips16=1 fifo-mmio-kernel-services=synthetic'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
     cat "$WORK/run.log" >&2
