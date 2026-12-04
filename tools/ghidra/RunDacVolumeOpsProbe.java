@@ -132,14 +132,23 @@ public class RunDacVolumeOpsProbe extends GhidraScript {
                 check("op3(" + parameter + ")", writes, expectedOp3(parameter));
                 println(String.format("DAC OP3 param=%d -> %s", parameter, writes.get(0)));
             }
-            List<Write> both = new ArrayList<>();
-            long result = execute(emu, OP1, 40, both);
-            require(result == 1, "op 1 returned " + result);
-            Write[] expectedBoth = new Write[3];
-            System.arraycopy(expectedOp2(40), 0, expectedBoth, 0, 2);
-            System.arraycopy(expectedOp3(40), 0, expectedBoth, 2, 1);
-            check("op1(40)", both, expectedBoth);
-            println("DAC OP1 param=40 -> op2 writes then op3 write, returns 1");
+            int[] op1Parameters = {40, 0x74, 0xaa};
+            for (int parameter : op1Parameters) {
+                List<Write> writes = new ArrayList<>();
+                long result = execute(emu, OP1, parameter, writes);
+                require(result == 1, "op 1 returned " + result);
+                Write[] expected = new Write[3];
+                System.arraycopy(expectedOp2(parameter), 0, expected, 0, 2);
+                System.arraycopy(expectedOp3(parameter), 0, expected, 2, 1);
+                check("op1(" + parameter + ")", writes, expected);
+                println(String.format(
+                    "DAC OP1 param=%d -> %s | %s | %s, returns 1",
+                    parameter,
+                    writes.get(0),
+                    writes.get(1),
+                    writes.get(2)
+                ));
+            }
             println("DAC VOLUME OPS P-CODE PASS op1,op2,op3 i2c-helper=synthetic-recorded far-pointers=window");
         } finally {
             emu.dispose();
