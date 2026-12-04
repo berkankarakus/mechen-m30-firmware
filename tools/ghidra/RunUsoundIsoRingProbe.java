@@ -256,9 +256,11 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         streamPos = 0; mod10calls = 0;
         mode("24bit-len288", 1, 288, 80, 18);
         streamPos = 0; mod10calls = 0;
+        mode("24bit-len576", 1, 576, 50, 9);
+        streamPos = 0; mod10calls = 0;
         mode("24bit-len270", 1, 270, 90, 19);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=4 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=5 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }
