@@ -28,12 +28,19 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
     private static final int RAM_LENGTH = 0x8000;
     private static final long STACK = 0x9fc1bf00L;
     private static final long STOP = 0x700300L;
+    private static final long DAC_STOP = 0x700310L;
+    private static final long DAC_OP1 = 0x926cL;
+    private static final long DAC_WRITE_HELPER = 0x0b009344L;
+    private static final long DAC_BANK_BASE = 0x9000L;
+    private static final long DAC_STACK = STACK - 0x400;
     private static final int SELECTOR_CONFIG_ITEM = 1;
     private static final int AUXILIARY_CONFIG_ITEM = 2;
     private static final String EXPECTED_USOUND_SHA256 =
         "e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf";
     private static final String EXPECTED_CONFIG_SHA256 =
         "900f814711f50446802ee36bcc2d1560df55b9d2fb4e2d964bb35004517b6d19";
+    private static final String EXPECTED_DAC_SHA256 =
+        "a3d21100a8fd324a77c08aaecf444ddc4f66ace56bd9dfbdc228e508ef956a33";
     private static final int[] EXPECTED_SLOTS = {0x0c, 0x0b, 0x0c, 0x0c, 0x0c};
     private static final int[] EXPECTED_OPERATIONS = {0x02, 0x01, 0x14, 0x02, 0x02};
     private static final String[] EXPECTED_ARGUMENTS = {
@@ -45,6 +52,7 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
     };
 
     private byte[] config;
+    private byte[] dacDriver;
     private byte[] selectorItem;
     private byte[] auxiliaryItem;
     private long currentSelector;
@@ -52,6 +60,7 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
     private final List<Integer> configReads = new ArrayList<>();
     private final List<String> dispatchCalls = new ArrayList<>();
     private final List<String> moduleCalls = new ArrayList<>();
+    private final List<String> dacWrites = new ArrayList<>();
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace()
@@ -137,6 +146,92 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
         emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
     }
 
+    private void runDacOperationOne(EmulatorHelper emulator, long argument)
+        throws Exception {
+        emulator.writeRegister("sp", DAC_STACK);
+        emulator.writeRegister("ra", DAC_STOP | 1L);
+        emulator.writeRegister("a0", argument);
+        emulator.writeRegister("a1", 0);
+        emulator.writeRegister("a2", 0);
+        emulator.writeRegister("a3", 0);
+        emulator.writeRegister("pc", DAC_OP1);
+
+        for (int steps = 0; steps < 20000; steps++) {
+            long pc = register(emulator, "pc") & ~1L;
+            if (pc == DAC_STOP) {
+                require(register(emulator, "v0") == 1,
+                    "drv_dac operation 1 returned an unexpected result");
+
+                return;
+            }
+
+            if (pc == DAC_WRITE_HELPER) {
+                long stack = register(emulator, "sp");
+                int count = (int)readWord(emulator, stack + 0x10) & 0xff;
+                dacWrites.add(String.format(
+                    "dev=0x%02x bytes=%02x,%02x,%02x n=%d",
+                    register(emulator, "a0") & 0xff,
+                    register(emulator, "a1") & 0xff,
+                    register(emulator, "a2") & 0xff,
+                    register(emulator, "a3") & 0xff,
+                    count
+                ));
+                returnFromSyntheticCall(emulator, 0);
+
+                continue;
+            }
+
+            if ((pc & 0xffff0000L) == 0x1b000000L) {
+                emulator.writeRegister("pc", pc & 0xfffeL);
+                emulator.setContextRegister(
+                    currentProgram.getRegister("ISA_MODE"),
+                    BigInteger.ONE
+                );
+
+                continue;
+            }
+
+            if (!currentProgram.getMemory().contains(address(pc))) {
+                throw new Exception(String.format(
+                    "drv_dac operation 1 reached unmapped address 0x%08x",
+                    pc
+                ));
+            }
+
+            emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
+            if (!emulator.step(monitor)) {
+                throw new Exception(String.format(
+                    "drv_dac operation 1 stopped at 0x%08x: %s",
+                    pc,
+                    emulator.getLastError()
+                ));
+            }
+        }
+
+        throw new Exception("drv_dac operation 1 exceeded its step limit");
+    }
+
+    private void mapDacBank(Memory memory) throws Exception {
+        byte[] bankBytes = java.util.Arrays.copyOfRange(dacDriver, 0x0b00, 0x0f00);
+        MemoryBlock bank = memory.createInitializedBlock(
+            "usound_selector_dac_bank_a0",
+            address(DAC_BANK_BASE),
+            new ByteArrayInputStream(bankBytes),
+            bankBytes.length,
+            monitor,
+            false
+        );
+        bank.setRead(true);
+        bank.setWrite(true);
+        bank.setExecute(true);
+        currentProgram.getProgramContext().setValue(
+            currentProgram.getRegister("ISA_MODE"),
+            address(DAC_BANK_BASE),
+            address(DAC_BANK_BASE + bankBytes.length - 1),
+            BigInteger.ONE
+        );
+    }
+
     private void runFunction(
         EmulatorHelper emulator,
         long entry,
@@ -194,6 +289,27 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
                         operation
                     ));
                 }
+
+                if (dispatchPhase && slot == 0x0b && operation == 0x01) {
+                    long argument = register(emulator, "a0");
+                    long outerReturn = register(emulator, "ra");
+                    long outerStack = register(emulator, "sp");
+                    require(argument == 0
+                            && register(emulator, "a1") == 0
+                            && register(emulator, "a2") == 0,
+                        "default drv_dac operation 1 call arguments changed");
+                    runDacOperationOne(emulator, argument);
+                    emulator.writeRegister("sp", outerStack);
+                    emulator.writeRegister("ra", outerReturn);
+                    emulator.writeRegister("pc", outerReturn & ~1L);
+                    emulator.setContextRegister(
+                        currentProgram.getRegister("ISA_MODE"),
+                        BigInteger.ONE
+                    );
+
+                    continue;
+                }
+
                 returnFromSyntheticCall(emulator, 0);
                 continue;
             }
@@ -235,6 +351,7 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
         configReads.clear();
         dispatchCalls.clear();
         moduleCalls.clear();
+        dacWrites.clear();
         dispatchPhase = false;
         emulator.writeMemory(address(RAM), new byte[RAM_LENGTH]);
         emulator.writeMemory(address(STATE), new byte[0x20]);
@@ -270,12 +387,25 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
             String.format("selector %d passed unexpected dispatch arguments: %s",
                 selector, dispatchCalls.get(0)));
 
+        if (selector == 1) {
+            require(dacWrites.equals(List.of(
+                    "dev=0x34 bytes=58,ea,bd n=2",
+                    "dev=0xc0 bytes=02,c0,00 n=1",
+                    "dev=0x34 bytes=56,c0,00 n=2")),
+                "default selector drv_dac operation 1 writes changed: " + dacWrites);
+        }
+        else {
+            require(dacWrites.isEmpty(),
+                String.format("selector %d unexpectedly ran drv_dac: %s", selector, dacWrites));
+        }
+
         println(String.format(
-            "USOUND CONFIG VOLUME SELECTOR selector=%d stored=%d config_reads=%s dispatch=%s module_calls=%s synthetic=config-getter,module-call-boundary,external-services,ram",
+            "USOUND CONFIG VOLUME SELECTOR selector=%d stored=%d config_reads=%s dispatch=%s dac_i2c=%s module_calls=%s synthetic=config-getter,module-boundary,i2c-helper,external-services,ram",
             selector,
             readByte(emulator, STATE + 8),
             configReads,
             dispatchCalls.get(0),
+            dacWrites,
             moduleCalls
         ));
     }
@@ -283,11 +413,15 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
     private void verifyConfig() throws Exception {
         Path usoundPath = Path.of(getScriptArgs()[0]);
         Path configPath = Path.of(getScriptArgs()[1]);
+        Path dacPath = Path.of(getScriptArgs()[2]);
         require(EXPECTED_USOUND_SHA256.equals(sha256(usoundPath)),
             "usound.ap SHA-256 mismatch");
         require(EXPECTED_CONFIG_SHA256.equals(sha256(configPath)),
             "config.bin SHA-256 mismatch");
+        require(EXPECTED_DAC_SHA256.equals(sha256(dacPath)),
+            "drv_dac.drv SHA-256 mismatch");
         config = Files.readAllBytes(configPath);
+        dacDriver = Files.readAllBytes(dacPath);
         selectorItem = configItem(SELECTOR_CONFIG_ITEM);
         auxiliaryItem = configItem(AUXILIARY_CONFIG_ITEM);
         require(selectorItem.length == 14
@@ -308,11 +442,12 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 2,
-            "usage: RunUsoundVolumeSelectorChainProbe.java USOUND.AP CONFIG.BIN");
+        require(getScriptArgs().length == 3,
+            "usage: RunUsoundVolumeSelectorChainProbe.java USOUND.AP CONFIG.BIN DRV_DAC.DRV");
         verifyConfig();
 
         Memory memory = currentProgram.getMemory();
+        mapDacBank(memory);
         MemoryBlock ram = memory.createInitializedBlock(
             "usound_volume_selector_chain_ram",
             address(RAM),
@@ -340,7 +475,7 @@ public class RunUsoundVolumeSelectorChainProbe extends GhidraScript {
 
             println("USOUND CONFIG VOLUME SELECTOR CHAIN P-CODE PASS "
                 + "selectors=0..4 real_mips16=true "
-                + "synthetic=config-getter,module-call-boundary,external-services,ram");
+                + "synthetic=config-getter,other-module-calls,i2c-write-helper,external-services,ram");
         }
         finally {
             emulator.dispose();
