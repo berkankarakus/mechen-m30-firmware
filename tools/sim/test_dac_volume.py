@@ -3,13 +3,17 @@ import unittest
 from pathlib import Path
 
 from dac_volume import (
+    DEFAULT_USOUND_VOLUME_SELECTOR,
     DacCall,
     I2cWrite,
+    ModuleOperation,
     OP_BOTH,
+    USOUND_VOLUME_SELECTOR_CONFIG_ITEM,
     dac_op1_writes,
     dac_op2_writes,
     dac_op3_writes,
     mengine_volume_calls,
+    usound_volume_dispatch_target,
     usound_volume_calls,
     usound_volume_level,
 )
@@ -17,6 +21,8 @@ from dac_volume import (
 
 DRIVER = Path(__file__).resolve().parents[2] / "analysis" / "community" / "fw" / "drv_dac.drv"
 DRIVER_SHA256 = "a3d21100a8fd324a77c08aaecf444ddc4f66ace56bd9dfbdc228e508ef956a33"
+CONFIG = Path(__file__).resolve().parents[2] / "analysis" / "community" / "fw" / "config.bin"
+CONFIG_SHA256 = "900f814711f50446802ee36bcc2d1560df55b9d2fb4e2d964bb35004517b6d19"
 CONSTANT_WRITE = I2cWrite(0x34, 0x58, 0xEA, 0xBD, 2)
 
 
@@ -153,6 +159,47 @@ class UsoundVolumeTests(unittest.TestCase):
     def test_non_mode_one_changed_volume_remains_unmodeled(self):
         with self.assertRaises(NotImplementedError):
             usound_volume_calls(0xF1C8, changed=True, mode=0)
+
+    def test_config_selector_routes_to_observed_module_operations(self):
+        expected = (
+            ModuleOperation(0x0C, 0x02),
+            ModuleOperation(0x0B, 0x01),
+            ModuleOperation(0x0C, 0x14),
+            ModuleOperation(0x0C, 0x02),
+            ModuleOperation(0x0C, 0x02),
+        )
+
+        self.assertEqual(
+            tuple(usound_volume_dispatch_target(selector) for selector in range(5)),
+            expected,
+        )
+        self.assertEqual(
+            usound_volume_dispatch_target(DEFAULT_USOUND_VOLUME_SELECTOR),
+            ModuleOperation(0x0B, 0x01),
+        )
+        self.assertIsNone(usound_volume_dispatch_target(5))
+
+    def test_config_selector_must_fit_one_byte(self):
+        for selector in (-1, 256):
+            with self.subTest(selector=selector):
+                with self.assertRaises(ValueError):
+                    usound_volume_dispatch_target(selector)
+
+    def test_default_selector_matches_hash_pinned_config_item_one(self):
+        config = CONFIG.read_bytes()
+        self.assertEqual(hashlib.sha256(config).hexdigest(), CONFIG_SHA256)
+
+        entry_offset = 0x10 + USOUND_VOLUME_SELECTOR_CONFIG_ITEM * 8
+        payload_offset = int.from_bytes(config[entry_offset : entry_offset + 4], "little")
+        payload_length = int.from_bytes(config[entry_offset + 4 : entry_offset + 8], "little")
+        payload = config[payload_offset : payload_offset + payload_length]
+        values = tuple(
+            int.from_bytes(payload[offset : offset + 2], "little")
+            for offset in range(0, len(payload), 2)
+        )
+
+        self.assertEqual(values, (1, 5, 0, 1, 2, 3, 4))
+        self.assertEqual(values[0], DEFAULT_USOUND_VOLUME_SELECTOR)
 
 
 class DriverIdentityTests(unittest.TestCase):

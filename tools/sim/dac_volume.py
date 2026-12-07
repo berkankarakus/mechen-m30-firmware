@@ -24,6 +24,12 @@ Provenance (static decompile plus MIPS16 p-code, 2026-12-01):
   The synthetic module-5 state supplies the changed flag and raw value; the
   mode-1 conversion helper is mapped firmware code. The probe stops at the
   ``drv_dac`` operation-1 boundary. DAC electrical effects remain unknown.
+* ``usound_volume_dispatch_target`` follows ``FUN_486d4600`` (MIPS16 p-code,
+  same USOUND image) and its selector table. ``FUN_48414600`` copies config
+  item 1 to the shared state byte at ``0x9fc1a1c8+8``; the hash-matched
+  ``config.bin`` item defaults to selector 1 and enumerates selectors 0..4.
+  This selector is separate from the ``mode`` argument to
+  ``usound_volume_calls``.
 """
 
 from __future__ import annotations
@@ -50,6 +56,25 @@ OP_PERCENT = 3
 OP_BOTH = 1
 PERCENT_FULL = 100
 PERCENT_MODE_ONE = 0x51
+USOUND_VOLUME_SELECTOR_CONFIG_ITEM = 1
+DEFAULT_USOUND_VOLUME_SELECTOR = 1
+
+
+@dataclass(frozen=True)
+class ModuleOperation:
+    """One observed module-slot operation selected by USOUND's config byte."""
+
+    slot: int
+    operation: int
+
+
+USOUND_VOLUME_DISPATCH_TARGETS = (
+    ModuleOperation(0x0C, 0x02),
+    ModuleOperation(0x0B, 0x01),
+    ModuleOperation(0x0C, 0x14),
+    ModuleOperation(0x0C, 0x02),
+    ModuleOperation(0x0C, 0x02),
+)
 
 
 @dataclass(frozen=True)
@@ -190,3 +215,19 @@ def usound_volume_calls(
         raise NotImplementedError("USOUND non-mode-one volume helper is not modeled")
 
     return (DacCall(OP_BOTH, _usound_mode_one_dac_value(level)),)
+
+
+def usound_volume_dispatch_target(selector: int) -> ModuleOperation | None:
+    """Return the module operation selected by USOUND's shared config byte.
+
+    Selectors 0..4 are the values in config item 1. The helper checks for a
+    value below five before dispatching, so other byte values produce no call.
+    This reports only the destination and operation; branch arguments and
+    external service effects are not modeled here.
+    """
+    _byte(selector, "selector")
+
+    if selector >= len(USOUND_VOLUME_DISPATCH_TARGETS):
+        return None
+
+    return USOUND_VOLUME_DISPATCH_TARGETS[selector]
