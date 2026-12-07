@@ -24,7 +24,10 @@ public class RunManager201LaunchParameterProbe extends GhidraScript {
     private static final long STACK = RAM + 0x1f00L;
     private static final long MANAGER_STATE_APP_ID = 0x9fc1a1b1L;
     private static final int RAM_SIZE = 0x2000;
-    private static final int APP_ID = 11;
+    private static final int DEFAULT_APP_ID = 11;
+    private static final int DEFAULT_CURRENT_APP_ID = 0;
+    private int appId;
+    private int currentAppId;
     private int launchParameter;
     private static final String EXPECTED_SHA256 =
         "d94d2406d5e88efee1ffacff2d399ce7d865410ac7458efdb9f185eae359af7a";
@@ -70,11 +73,23 @@ public class RunManager201LaunchParameterProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 2,
-            "usage: RunManager201LaunchParameterProbe.java MANAGER.AP PARAMETER");
+        require(getScriptArgs().length >= 2 && getScriptArgs().length <= 4,
+            "usage: RunManager201LaunchParameterProbe.java MANAGER.AP PARAMETER [APP_ID [CURRENT_APP_ID]]");
         launchParameter = Integer.decode(getScriptArgs()[1]);
+        appId = getScriptArgs().length >= 3
+            ? Integer.decode(getScriptArgs()[2])
+            : DEFAULT_APP_ID;
+        currentAppId = getScriptArgs().length >= 4
+            ? Integer.decode(getScriptArgs()[3])
+            : DEFAULT_CURRENT_APP_ID;
         require(launchParameter >= 0 && launchParameter <= 0xff,
             "launch parameter must fit one byte");
+        require(appId >= 0 && appId <= 0x12,
+            "target app id must be in the manager table range 0..0x12");
+        require(currentAppId >= 0 && currentAppId <= 0x12,
+            "current app id must be in the manager table range 0..0x12");
+        require(appId != currentAppId,
+            "this probe covers the app-change branch, so app ids must differ");
         byte[] image = Files.readAllBytes(Paths.get(getScriptArgs()[0]));
         String actualHash = HexFormat.of().formatHex(
             MessageDigest.getInstance("SHA-256").digest(image));
@@ -93,15 +108,15 @@ public class RunManager201LaunchParameterProbe extends GhidraScript {
         byte[] message = new byte[0x18];
         message[0] = 1;
         message[1] = 2;
-        message[4] = (byte) APP_ID;
+        message[4] = (byte) appId;
         message[5] = (byte) launchParameter;
         memory.setBytes(address(MESSAGE), message);
-        memory.setBytes(address(MANAGER_STATE_APP_ID), new byte[] {0});
+        memory.setBytes(address(MANAGER_STATE_APP_ID), new byte[] {(byte) currentAppId});
 
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> calls = new java.util.ArrayList<>();
         boolean sawLaunch = false;
-        boolean sawStopPrevious = false;
+        boolean sawOp4Call = false;
         boolean sawManagerStart = false;
         boolean sawManagerFinish = false;
         try {
@@ -157,7 +172,8 @@ public class RunManager201LaunchParameterProbe extends GhidraScript {
                         // The resident eligibility query is answered synthetically.
                     }
                     else if (a0 == 0 && a1 == 0 && a2 == 0 && a3 == 4) {
-                        sawStopPrevious = true;
+                        sawOp4Call = true;
+                        calls.set(calls.size() - 1, call + " sdk_hint=FREE_CODEC");
                     }
                     else if (a0 != 0 && a1 == 0 && a2 == launchParameter && a3 == 0) {
                         String applicationName = cString(emulator, a0);
@@ -185,13 +201,15 @@ public class RunManager201LaunchParameterProbe extends GhidraScript {
             }
 
             require(returned, "manager 0x201 launch path did not return");
-            require(sawManagerStart && sawStopPrevious && sawLaunch && sawManagerFinish,
+            require(sawManagerStart && sawOp4Call && sawLaunch && sawManagerFinish,
                 "manager launch service sequence was incomplete: " + calls);
             for (String call : calls) {
                 println("  " + call);
             }
             println("MANAGER 0x201 LAUNCH PARAMETER P-CODE PASS "
-                + "app-id=" + APP_ID + " parameter=0x" + Integer.toHexString(launchParameter)
+                + "app-id=0x" + Integer.toHexString(appId)
+                + " current-app-id=0x" + Integer.toHexString(currentAppId)
+                + " parameter=0x" + Integer.toHexString(launchParameter)
                 + " service-result=synthetic calls=" + calls.size()
                 + " app-entry-argument=not-observed");
         }

@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MANAGER=${1:-$ROOT/analysis/community/fw/manager.ap}
 PARAMETER=${2:-0x7e}
+APP_ID=${3:-11}
+CURRENT_APP_ID=${4:-0}
 EXPECTED_SHA256=d94d2406d5e88efee1ffacff2d399ce7d865410ac7458efdb9f185eae359af7a
 GHIDRA=${GHIDRA:-/opt/homebrew/Cellar/ghidra/12.2/libexec/support/analyzeHeadless}
 JAVA_HOME_OVERRIDE=${JAVA_HOME_OVERRIDE:-/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home}
@@ -25,7 +27,8 @@ JAVA_HOME="$JAVA_HOME_OVERRIDE" JAVA_TOOL_OPTIONS="-Duser.home=$WORK/home" \
     -import "$MANAGER" -loader BinaryLoader -processor 'MIPS:LE:32:default' -noanalysis \
     -scriptPath "$ROOT/tools/ghidra" \
     -postScript LoadAP.java "$MANAGER" \
-    -postScript RunManager201LaunchParameterProbe.java "$MANAGER" "$PARAMETER" \
+    -postScript RunManager201LaunchParameterProbe.java \
+      "$MANAGER" "$PARAMETER" "$APP_ID" "$CURRENT_APP_ID" \
     >"$WORK/run.log" 2>&1 || { cat "$WORK/run.log" >&2; exit 1; }
 
 grep -Fq 'MANAGER 0x201 LAUNCH PARAMETER P-CODE PASS' "$WORK/run.log" || {
