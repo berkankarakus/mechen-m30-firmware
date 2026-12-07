@@ -109,6 +109,16 @@ class Operation1Tests(unittest.TestCase):
             dac_op2_writes(40) + dac_op3_writes(40),
         )
 
+    def test_zero_argument_requests_the_recorded_mute_and_zero_gain_writes(self):
+        self.assertEqual(
+            dac_op1_writes(0),
+            (
+                I2cWrite(0x34, 0x58, 0xEA, 0xBD, 2),
+                I2cWrite(0xC0, 2, 0xC0, 0, 1),
+                I2cWrite(0x34, 0x56, 0xC0, 0, 2),
+            ),
+        )
+
 
 class MengineVolumeTests(unittest.TestCase):
     def test_mode_two_uses_full_percent(self):

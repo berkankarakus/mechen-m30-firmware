@@ -132,7 +132,7 @@ public class RunDacVolumeOpsProbe extends GhidraScript {
                 check("op3(" + parameter + ")", writes, expectedOp3(parameter));
                 println(String.format("DAC OP3 param=%d -> %s", parameter, writes.get(0)));
             }
-            int[] op1Parameters = {40, 0x74, 0xaa};
+            int[] op1Parameters = {0, 40, 0x74, 0xaa};
             for (int parameter : op1Parameters) {
                 List<Write> writes = new ArrayList<>();
                 long result = execute(emu, OP1, parameter, writes);
@@ -141,6 +141,16 @@ public class RunDacVolumeOpsProbe extends GhidraScript {
                 System.arraycopy(expectedOp2(parameter), 0, expected, 0, 2);
                 System.arraycopy(expectedOp3(parameter), 0, expected, 2, 1);
                 check("op1(" + parameter + ")", writes, expected);
+
+                if (parameter == 0) {
+                    require(writes.get(0).same(new Write(0x34, 0x58, 0xea, 0xbd, 2)),
+                        "op1(0) constant codec write changed");
+                    require(writes.get(1).same(new Write(0xc0, 2, 0xc0, 0, 1)),
+                        "op1(0) amplifier write changed");
+                    require(writes.get(2).same(new Write(0x34, 0x56, 0xc0, 0, 2)),
+                        "op1(0) codec gain write changed");
+                }
+
                 println(String.format(
                     "DAC OP1 param=%d -> %s | %s | %s, returns 1",
                     parameter,
