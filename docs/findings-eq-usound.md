@@ -562,12 +562,18 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   or byte count. `FUN_40095228` still crosses unresolved instructions around
   `0x40095246`/`0x4009524c`; this `usound.ap` path does not establish a direct
   call to `FUN_bfc31654`/module `0x10`. A separate hash-pinned static probe
-  found an `mmm_pp.al` module-5/op-4 call and USOUND operation-table entry 4
-  points to `FUN_bfc31654` (`tools/ghidra/run_mmm_pp_usound_consumer_route_probe.sh`).
-  The fixed-ROM module dispatcher mapping remains INFERENCE, and the producer
-  ring has not been linked to the consumer's `0x9fc34000` ring: the PCM data
-  route is still UNKNOWN. This does not prove that the application has no
-  audio-data handoff.
+  found an `mmm_pp.al` module-5/op-4 call. Both `usound.drv` and `udisk.drv`
+  declare module slot 5, but their operation-table entry 4 targets differ:
+  USOUND points to `FUN_bfc31654`, while UDISK points to `FUN_bfc30f38`
+  (`tools/ghidra/run_mmm_pp_usound_consumer_route_probe.sh`). UDISK's wrapper
+  loads the pointer at `0xbfc30f54` and calls it with its first two arguments;
+  that pointer resolves to `FUN_bfc312c0`. The MEngine-side call setup fits
+  the USOUND consumer's destination/length-pointer shape better than the
+  UDISK wrapper's two-argument helper; this is INFERENCE, since the active
+  driver and fixed-ROM dispatch mapping are unknown. The producer ring
+  has not been linked to the consumer's `0x9fc34000` ring, so the PCM data route
+  remains UNKNOWN. This does not prove that the application has no audio-data
+  handoff.
 - A raw-pointer scan finds four uses of resident entry `0xbfc166ad` in the
   hash-pinned `usound.ap`; Ghidra decompilation identifies their callsites as
   `FUN_40054c00`, `FUN_40094c00`, `FUN_40094e88`, and `FUN_400950c0`. Their
