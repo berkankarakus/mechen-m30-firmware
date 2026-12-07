@@ -13,6 +13,8 @@ from kernel_ops import (
     KIND_HOLE,
     KIND_RESIDENT,
     KIND_ROM,
+    OP_IRQ_FREE,
+    OP_IRQ_REQUEST,
     OP_DEBUG_PRINT,
     OP_COPY_REGISTRY_CREATE,
     OP_COPY_REGISTRY_DELETE,
@@ -23,6 +25,7 @@ from kernel_ops import (
     KernelOpEntry,
     KernelCopyRegistry,
     KernelCopyRequest,
+    KernelIrqRegistry,
     KernelShmRegistry,
     parse_kernel_op_table,
 )
@@ -93,6 +96,14 @@ class KernelTaskRecord:
 
 
 @dataclass(frozen=True)
+class KernelIrqEvent:
+    operation: int
+    irq_id: int
+    callback_pointer: int | None
+    mask: int
+
+
+@dataclass(frozen=True)
 class KernelOpEvent:
     """Host observation or explicitly synthetic response for one kernel operation."""
 
@@ -107,6 +118,7 @@ class KernelOpEvent:
     task_id: int | None = None
     task_flags: int | None = None
     copy_request: KernelCopyRequest | None = None
+    irq_event: KernelIrqEvent | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +139,7 @@ class FirmwareBreak0Boundary:
     kernel_image: bytes | None = None
     kernel_registry: KernelShmRegistry = field(default_factory=KernelShmRegistry)
     kernel_copy_registry: KernelCopyRegistry = field(default_factory=KernelCopyRegistry)
+    kernel_irq_registry: KernelIrqRegistry = field(default_factory=KernelIrqRegistry)
     kernel_entries: tuple[KernelOpEntry, ...] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
@@ -189,8 +202,31 @@ class FirmwareBreak0Boundary:
         task_id = None
         task_flags = None
         copy_request = None
+        irq_event = None
 
-        if entry.index == OP_COPY_REGISTRY_CREATE:
+        if entry.index == OP_IRQ_REQUEST:
+            result = self.kernel_irq_registry.request(args[0], args[1])
+            irq_event = KernelIrqEvent(
+                operation=entry.index,
+                irq_id=args[0],
+                callback_pointer=args[1],
+                mask=self.kernel_irq_registry.mask,
+            )
+            label = "synthetic=irq-request;dispatcher-binding=inference"
+        elif entry.index == OP_IRQ_FREE:
+            result = self.kernel_irq_registry.free(args[0])
+            irq_event = KernelIrqEvent(
+                operation=entry.index,
+                irq_id=args[0],
+                callback_pointer=None,
+                mask=self.kernel_irq_registry.mask,
+            )
+
+            if result is None:
+                label = "unresolved=irq-free-unregistered;dispatcher-binding=inference"
+            else:
+                label = "synthetic=irq-free;dispatcher-binding=inference"
+        elif entry.index == OP_COPY_REGISTRY_CREATE:
             copy_request = self.kernel_copy_registry.create(args[0], args[1], args[2])
 
             if copy_request is None:
@@ -247,6 +283,7 @@ class FirmwareBreak0Boundary:
             task_id=task_id,
             task_flags=task_flags,
             copy_request=copy_request,
+            irq_event=irq_event,
         )
 
     @property

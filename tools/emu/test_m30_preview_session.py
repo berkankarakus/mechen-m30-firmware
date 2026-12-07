@@ -178,6 +178,35 @@ class M30PreviewSessionTests(unittest.TestCase):
         )
         json.dumps(session.trace())
 
+    def test_irq_registry_events_are_json_safe_and_mark_dispatch_inference(self) -> None:
+        session = self.make_session()
+        session.callback = UsoundCallbackBoundary(kernel_image=load_kernel())
+        session.observe_callback(0x0F, (0x0A, 0xBFC30D15, 0, 0x14))
+        session.observe_callback(0x0F, (0x0A, 0, 0, 0x15))
+
+        request, release = [
+            call["kernel_event"]
+            for call in session.trace()["callback"]["calls"]
+        ]
+
+        self.assertEqual(
+            request["label"],
+            "synthetic=irq-request;dispatcher-binding=inference",
+        )
+        self.assertEqual(
+            request["irq"],
+            {
+                "operation": "0x14",
+                "id": "0x0a",
+                "callback": "0xbfc30d15",
+                "mask": "0x00000400",
+            },
+        )
+        self.assertEqual(release["result"], "0x00000000")
+        self.assertEqual(release["irq"]["mask"], "0x00000000")
+        self.assertEqual(release["dispatch"], "inferred a3 table index")
+        json.dumps(session.trace())
+
     def test_session_traces_rom_response_and_caller_observed_task_record(self) -> None:
         session = self.make_session()
         session.callback = UsoundCallbackBoundary(kernel_image=load_kernel())

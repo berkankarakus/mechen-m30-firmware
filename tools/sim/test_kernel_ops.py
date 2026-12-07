@@ -12,12 +12,15 @@ from kernel_ops import (
     KIND_RESIDENT,
     KIND_ROM,
     OP_DEBUG_PRINT,
+    OP_IRQ_FREE,
+    OP_IRQ_REQUEST,
     OP_SHM_ATTACH,
     OP_SHM_CREATE,
     OP_SHM_DELETE,
     OP_TASK_CREATE,
     PD196_KERNEL_CMD_NAMES,
     KernelCopyRegistry,
+    KernelIrqRegistry,
     KernelShmRegistry,
     parse_kernel_op_table,
 )
@@ -125,6 +128,31 @@ class KernelShmRegistryTests(unittest.TestCase):
         registry = KernelShmRegistry()
         with self.assertRaises(ValueError):
             registry.create(0xFF, 0x10001000, 0xF0)
+
+
+class KernelIrqRegistryTests(unittest.TestCase):
+    def test_request_rejects_duplicate_invalid_and_null_callbacks(self):
+        registry = KernelIrqRegistry(initial_mask=0x80000000)
+
+        self.assertEqual(registry.request(0x0A, 0xBFC30D15), 0)
+        self.assertEqual(registry.callback(0x0A), 0xBFC30D15)
+        self.assertEqual(registry.mask, 0x80000400)
+        self.assertEqual(registry.request(0x0A, 0xBFC31115), 0xFFFFFFFF)
+        self.assertEqual(registry.callback(0x0A), 0xBFC30D15)
+        self.assertEqual(registry.request(0x20, 0xBFC31115), 0xFFFFFFFF)
+        self.assertEqual(registry.request(0x0B, 0), 0xFFFFFFFF)
+
+    def test_free_clears_only_registered_irq_and_keeps_other_mask_bits(self):
+        registry = KernelIrqRegistry(initial_mask=0x80000000)
+        self.assertEqual(registry.request(0x0A, 0xBFC30D15), 0)
+        self.assertEqual(registry.request(0x14, 0xBFC3125D), 0)
+
+        self.assertEqual(registry.free(0x0A), 0)
+        self.assertEqual(registry.callback(0x0A), 0)
+        self.assertEqual(registry.callback(0x14), 0xBFC3125D)
+        self.assertEqual(registry.mask, 0x80100000)
+        self.assertIsNone(registry.free(0x0A))
+        self.assertIsNone(registry.free(0x20))
 
 
 class KernelCopyRegistryTests(unittest.TestCase):

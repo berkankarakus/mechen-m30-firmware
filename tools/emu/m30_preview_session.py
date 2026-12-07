@@ -285,6 +285,19 @@ class M30PreviewSession:
                         "bytes_applied": False,
                     }
 
+                if kernel_event.irq_event is not None:
+                    irq_event = kernel_event.irq_event
+                    event_trace["irq"] = {
+                        "operation": f"0x{irq_event.operation:02x}",
+                        "id": f"0x{irq_event.irq_id:02x}",
+                        "callback": (
+                            f"0x{irq_event.callback_pointer:08x}"
+                            if irq_event.callback_pointer is not None
+                            else "UNKNOWN"
+                        ),
+                        "mask": f"0x{irq_event.mask:08x}",
+                    }
+
                 if kernel_event.result is not None:
                     event_trace["result"] = f"0x{kernel_event.result:08x}"
 

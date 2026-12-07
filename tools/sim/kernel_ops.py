@@ -1,5 +1,5 @@
 """Host model of the ``kernel.drv`` slot-0x0f operation table and verified
-copy/shared-memory registries (operations 0x43, 0x44, 0x47, 0x48 and 0x49).
+IRQ, copy and shared-memory registry functions.
 
 Provenance (static analysis plus Ghidra p-code, 2026-11-27):
 
@@ -18,6 +18,11 @@ Provenance (static analysis plus Ghidra p-code, 2026-11-27):
   ``0x91e8`` and ``0x9218``.  The registry model follows their decompile; the
   create/attach/delete/full-table behavior was also executed in
   ``tools/ghidra/run_kernel_shm_ops_probe.sh`` with synthetic IRQ locks.
+* IRQ request/free are bank A3 functions at offsets ``0x9000`` and ``0x90ac``.
+  Their table and mask effects were executed in
+  ``tools/ghidra/run_kernel_irq_registry_probe.sh`` with synthetic IRQ-lock,
+  debug-print and hardware-dispatch boundaries. The ROM dispatcher binding
+  from slot-0x0f selectors 0x14/0x15 to these entries remains an inference.
 * Creating an id twice is not checked by the code.  The model follows the
   decompile for that case; it was not executed.
 """
@@ -36,6 +41,8 @@ KERNEL_OP_TABLE_ENTRIES = 77
 
 OP_COPY_REGISTRY_CREATE = 0x43
 OP_COPY_REGISTRY_DELETE = 0x44
+OP_IRQ_REQUEST = 0x14
+OP_IRQ_FREE = 0x15
 OP_SHM_CREATE = 0x47
 OP_SHM_DELETE = 0x48
 OP_SHM_ATTACH = 0x49
@@ -185,6 +192,66 @@ class KernelShmRegistry:
     def _check_u32(value: int, name: str) -> None:
         if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
             raise ValueError(f"{name} must be an unsigned 32-bit integer")
+
+
+@dataclass(frozen=True)
+class KernelIrqSlot:
+    callback_pointer: int
+
+
+class KernelIrqRegistry:
+    """Model the verified 32-entry IRQ callback table and mask-bit updates.
+
+    This models bank-A3 request/free code, not the ROM dispatcher or the
+    hardware's interrupt-delivery behavior. The mask starts at zero unless a
+    caller supplies an observed/synthetic initial value.
+    """
+
+    IRQ_COUNT = 32
+
+    def __init__(self, initial_mask: int = 0) -> None:
+        KernelShmRegistry._check_u32(initial_mask, "initial_mask")
+        self._slots: list[KernelIrqSlot | None] = [None] * self.IRQ_COUNT
+        self.mask = initial_mask
+
+    def request(self, irq_id: int, callback_pointer: int) -> int:
+        """Register a nonzero callback, returning zero or 0xffffffff."""
+        if type(irq_id) is not int or not 0 <= irq_id < self.IRQ_COUNT:
+            return 0xFFFFFFFF
+
+        KernelShmRegistry._check_u32(callback_pointer, "callback_pointer")
+
+        if callback_pointer == 0 or self._slots[irq_id] is not None:
+            return 0xFFFFFFFF
+
+        self._slots[irq_id] = KernelIrqSlot(callback_pointer)
+        self.mask = (self.mask | (1 << irq_id)) & 0xFFFFFFFF
+        return 0
+
+    def free(self, irq_id: int) -> int | None:
+        """Release an occupied slot; return None for an unprobed empty-slot case."""
+        if type(irq_id) is not int or not 0 <= irq_id < self.IRQ_COUNT:
+            return None
+
+        if self._slots[irq_id] is None:
+            return None
+
+        self._slots[irq_id] = None
+        self.mask &= ~(1 << irq_id)
+        return 0
+
+    def callback(self, irq_id: int) -> int:
+        if type(irq_id) is not int or not 0 <= irq_id < self.IRQ_COUNT:
+            return 0
+
+        slot = self._slots[irq_id]
+        if slot is None:
+            return 0
+
+        return slot.callback_pointer
+
+    def slots(self) -> tuple[KernelIrqSlot | None, ...]:
+        return tuple(self._slots)
 
 
 @dataclass(frozen=True)

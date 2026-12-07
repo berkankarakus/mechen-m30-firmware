@@ -8,6 +8,8 @@ from kernel_ops import (
     OP_COPY_REGISTRY_CREATE,
     OP_COPY_REGISTRY_DELETE,
     OP_DEBUG_PRINT,
+    OP_IRQ_FREE,
+    OP_IRQ_REQUEST,
     OP_SHM_ATTACH,
     OP_SHM_CREATE,
     OP_SHM_DELETE,
@@ -26,6 +28,49 @@ from usound_callback import (
 
 
 class UsoundCallbackBoundaryTests(unittest.TestCase):
+    def test_irq_id_0a_release_allows_a_second_callback_in_composed_model(self) -> None:
+        boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
+
+        udisk_request = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x0A, 0xBFC30D15, 0, OP_IRQ_REQUEST),
+        )
+        competing_usound_request = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x0A, 0xBFC31115, 0, OP_IRQ_REQUEST),
+        )
+        self.assertEqual(udisk_request.kernel_event.result, 0)
+        self.assertEqual(udisk_request.kernel_event.irq_event.mask, 1 << 0x0A)
+        self.assertEqual(competing_usound_request.kernel_event.result, 0xFFFFFFFF)
+        self.assertEqual(
+            boundary.kernel_irq_registry.callback(0x0A),
+            0xBFC30D15,
+        )
+
+        udisk_release = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x0A, 0, 0, OP_IRQ_FREE),
+        )
+        self.assertEqual(udisk_release.kernel_event.result, 0)
+        self.assertEqual(udisk_release.kernel_event.irq_event.mask, 0)
+
+        usound_request_after_release = boundary.trap(
+            KERNEL_MODULE_ID,
+            (0x0A, 0xBFC31115, 0, OP_IRQ_REQUEST),
+        )
+
+        self.assertEqual(usound_request_after_release.kernel_event.result, 0)
+        self.assertEqual(
+            boundary.kernel_irq_registry.callback(0x0A),
+            0xBFC31115,
+        )
+        self.assertTrue(
+            all(
+                "dispatcher-binding=inference" in call.kernel_event.label
+                for call in boundary.calls
+            )
+        )
+
     def test_verified_kernel_copy_registry_records_requests_without_memory_effects(self) -> None:
         boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
 
@@ -105,7 +150,15 @@ class UsoundCallbackBoundaryTests(unittest.TestCase):
 
     def test_other_bank_and_resident_entries_expose_real_target_without_result(self) -> None:
         boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
-        modeled = {OP_SHM_CREATE, OP_SHM_DELETE, OP_SHM_ATTACH, OP_TASK_CREATE, OP_DEBUG_PRINT}
+        modeled = {
+            OP_IRQ_REQUEST,
+            OP_IRQ_FREE,
+            OP_SHM_CREATE,
+            OP_SHM_DELETE,
+            OP_SHM_ATTACH,
+            OP_TASK_CREATE,
+            OP_DEBUG_PRINT,
+        }
         bank = next(entry for entry in boundary.kernel_entries if entry.kind == KIND_BANK and entry.index not in modeled)
         resident = next(entry for entry in boundary.kernel_entries if entry.kind == KIND_RESIDENT and entry.index not in modeled)
 
