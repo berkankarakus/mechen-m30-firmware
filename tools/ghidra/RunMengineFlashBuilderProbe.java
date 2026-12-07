@@ -89,6 +89,22 @@ public class RunMengineFlashBuilderProbe extends GhidraScript {
         }
     }
 
+    String dspPrediction(int commandCount, int processingFlag, int sampleRateHz) {
+        if (commandCount == 0) {
+            return "not-evaluated(no EQ command)";
+        }
+
+        if (processingFlag == 0) {
+            return "adppext.dsp";
+        }
+
+        if (sampleRateHz <= 48000) {
+            return "adppdrc.dsp";
+        }
+
+        return "audiopp.dsp";
+    }
+
     @Override public void run() throws Exception {
         flash = Paths.get(getScriptArgs()[0]);
         Memory m = currentProgram.getMemory();
@@ -129,12 +145,11 @@ public class RunMengineFlashBuilderProbe extends GhidraScript {
                     println("  PHASE C " + tag);
                     run(e, 0x601d0d58L, "FUN_601d0d58");
                     byte[] sh = e.readMemory(addr(SHARED), 0xf0);
-                    int s2 = sh[2] & 255;
-                    long sr = 44100;
-                    String dsp = s2 == 0 ? "adppext.dsp" : (sr <= 48000 ? "adppdrc.dsp" : "audiopp.dsp(>48k)");
-                    String dsp96 = s2 == 0 ? "adppext.dsp" : "audiopp.dsp(96k)";
-                    String row = String.format("item96=%d | %s | stage A dae+2/+3=%d/%d | B local+2/+3=%d/%d +0xc=%d | C shared+2/+3/+7/+0xd=%d/%d/%d/%d cmd1f=%d | DSP@<=48k=%s @>48k=%s",
-                        c, tag, daeA[2], daeA[3], loc[2], loc[3], loc[0xc], sh[2], sh[3], sh[7], sh[0xd], cmd1f, dsp, s2 == 0 ? "adppext.dsp" : "audiopp.dsp");
+                    int s2 = sh[2] & 0xff;
+                    String dspAt44k = dspPrediction(cmd1f, s2, 44100);
+                    String dspAt96k = dspPrediction(cmd1f, s2, 96000);
+                    String row = String.format("item96=%d | %s | stage A dae+2/+3=%d/%d | B local+2/+3=%d/%d +0xc=%d | C shared+2/+3/+7/+0xd=%d/%d/%d/%d cmd1f=%d | next-DSP prediction from separate mmm_mp probe @44.1k=%s @96k=%s",
+                        c, tag, daeA[2], daeA[3], loc[2], loc[3], loc[0xc], sh[2], sh[3], sh[7], sh[0xd], cmd1f, dspAt44k, dspAt96k);
                     println("  RESULT " + row);
                     table.add(row);
                     checkRow(c, whatIf, loc, daeA, sh, cmd1f);
