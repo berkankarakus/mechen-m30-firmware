@@ -4,8 +4,10 @@ from pathlib import Path
 
 from dac_volume import (
     DEFAULT_USOUND_VOLUME_SELECTOR,
+    DEFAULT_USOUND_AUXILIARY_VOLUME_VALUE,
     DacCall,
     I2cWrite,
+    ModuleDispatchCall,
     MmioRegisterValue,
     ModuleOperation,
     OP_BOTH,
@@ -16,6 +18,7 @@ from dac_volume import (
     dac_op2_writes,
     dac_op3_writes,
     mengine_volume_calls,
+    usound_volume_dispatch_call,
     usound_volume_dispatch_target,
     usound_volume_calls,
     usound_volume_level,
@@ -187,6 +190,45 @@ class UsoundVolumeTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 with self.assertRaises(ValueError):
                     usound_volume_dispatch_target(selector)
+
+    def test_config_selector_calls_match_captured_register_arguments(self):
+        expected = (
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x02), (7, 0xBE, 0)),
+            ModuleDispatchCall(ModuleOperation(0x0B, 0x01), (0, 0, 0)),
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x14), (0x11, 0, 0)),
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x02), (7, 0xBE, 0)),
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x02), (7, 0xBE, 0)),
+        )
+
+        self.assertEqual(
+            tuple(usound_volume_dispatch_call(selector) for selector in range(5)),
+            expected,
+        )
+        self.assertEqual(
+            usound_volume_dispatch_call(0).arguments[1],
+            DEFAULT_USOUND_AUXILIARY_VOLUME_VALUE,
+        )
+        self.assertIsNone(usound_volume_dispatch_call(5))
+
+    def test_auddev_volume_call_uses_the_current_auxiliary_value(self):
+        self.assertEqual(
+            usound_volume_dispatch_call(3, auxiliary_value=0x43),
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x02), (7, 0x43, 0)),
+        )
+
+    def test_auxiliary_value_must_fit_one_byte_when_used(self):
+        with self.assertRaises(ValueError):
+            usound_volume_dispatch_call(4, auxiliary_value=0x100)
+
+    def test_unused_auxiliary_value_does_not_reject_other_selector_calls(self):
+        self.assertEqual(
+            usound_volume_dispatch_call(1, auxiliary_value=0x100),
+            ModuleDispatchCall(ModuleOperation(0x0B, 0x01), (0, 0, 0)),
+        )
+        self.assertEqual(
+            usound_volume_dispatch_call(2, auxiliary_value=0x100),
+            ModuleDispatchCall(ModuleOperation(0x0C, 0x14), (0x11, 0, 0)),
+        )
 
 
 class AuddevSelectorOperationTests(unittest.TestCase):

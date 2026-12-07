@@ -58,6 +58,7 @@ PERCENT_FULL = 100
 PERCENT_MODE_ONE = 0x51
 USOUND_VOLUME_SELECTOR_CONFIG_ITEM = 1
 DEFAULT_USOUND_VOLUME_SELECTOR = 1
+DEFAULT_USOUND_AUXILIARY_VOLUME_VALUE = 0xBE
 AUDDEV_OP2_CONTROL_REGISTER = 0xC0050024
 AUDDEV_OP2_VALUE_REGISTER_A = 0xC0050014
 AUDDEV_OP2_VALUE_REGISTER_B = 0xC0050018
@@ -71,6 +72,14 @@ class ModuleOperation:
 
     slot: int
     operation: int
+
+
+@dataclass(frozen=True)
+class ModuleDispatchCall:
+    """One recovered module operation and its three MIPS argument registers."""
+
+    target: ModuleOperation
+    arguments: tuple[int, int, int]
 
 
 USOUND_VOLUME_DISPATCH_TARGETS = (
@@ -244,6 +253,32 @@ def usound_volume_dispatch_target(selector: int) -> ModuleOperation | None:
         return None
 
     return USOUND_VOLUME_DISPATCH_TARGETS[selector]
+
+
+def usound_volume_dispatch_call(
+    selector: int,
+    auxiliary_value: int = DEFAULT_USOUND_AUXILIARY_VOLUME_VALUE,
+) -> ModuleDispatchCall | None:
+    """Return the module call captured for a USOUND volume selector.
+
+    The auxiliary byte is config item 2's value stored at state+7. Selectors
+    0, 3, and 4 pass it to aud_dev operation 2. The other recovered selectors
+    do not use it. Selector values outside the config enum produce no call.
+    """
+    target = usound_volume_dispatch_target(selector)
+
+    if target is None:
+        return None
+
+    if selector in (0, 3, 4):
+        _byte(auxiliary_value, "auxiliary_value")
+        arguments = (7, auxiliary_value, 0)
+    elif selector == 1:
+        arguments = (0, 0, 0)
+    else:
+        arguments = (0x11, 0, 0)
+
+    return ModuleDispatchCall(target, arguments)
 
 
 def _word(value: int, name: str) -> int:
