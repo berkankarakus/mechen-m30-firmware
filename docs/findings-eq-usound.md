@@ -486,6 +486,17 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `UsbAudioControlState` models this distinction. It does not model USB
   controller timing or prove that a physical USB host/controller accepts the
   request. The tested range does not establish behavior for every 24-bit value.
+- `run_usound_rate_to_dac_probe.sh` executes the hash-pinned USOUND AP poll and
+  `usound.drv` SET_CUR handler for 44.1, 48, and 96 kHz. The requested rate is
+  returned in the driver's state snapshot as 44, 48, and 96, while each tested
+  rate produces the same direct `drv_dac` op-1 call for the seeded volume
+  (`0x74` for raw `0xf1c8`). A zero-volume control produces `0xaa`; the
+  no-SET_CUR baseline produces no direct DAC call. Thus the tested AP polling
+  path reapplies volume after SET_CUR but does not issue a rate-specific DAC
+  operation. The AP and driver instructions are real MIPS16; module returns,
+  MMIO, and the DAC effect are synthetic. This does not rule out another
+  frequency-programming path or establish physical sample-rate behavior.
+  Reproduce with `bash tools/ghidra/run_usound_rate_to_dac_probe.sh`.
 - Consequence: the firmware contains a device-side UAC1/HID implementation,
   so “M30 as a USB DAC for a USB host” is statically plausible. This does not
   prove that the M30 hardware exposes OTG/VBUS correctly, that the firmware
