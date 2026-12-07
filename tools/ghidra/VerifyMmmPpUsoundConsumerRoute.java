@@ -1,6 +1,7 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
+import ghidra.framework.Application;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
@@ -14,6 +15,10 @@ import java.util.HexFormat;
 public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
     private static final long CALL_SEQUENCE = 0xbfc13602L;
     private static final long REGISTERED_WORKER = 0xbfc13768L;
+    private static final long WORKER_CALLBACK_CELL = 0xbfc138b8L;
+    private static final long WORKER_CALLBACK = 0x68052d00L;
+    private static final long CALLBACK_OPERATION_CELL = 0x68052e44L;
+    private static final long MODULE_0C_STUB = 0xbfc13a5cL;
     private static final long IMPORT_POINTER = 0xbfc136d4L;
     private static final long MODULE_5_STUB = 0xbfc13a68L;
     private static final long EXPECTED_MODULE_5_POINTER = 0xbfc13a69L;
@@ -87,7 +92,7 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
             ));
     }
 
-    private String decompileFunction(long functionAddress) throws Exception {
+    private String decompileFunction(long functionAddress, String role) throws Exception {
         Address entry = address(functionAddress);
         Function function = getFunctionAt(entry);
         if (function == null) {
@@ -96,19 +101,25 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
         }
 
         require(function != null,
-            String.format("missing worker function at 0x%08x", functionAddress));
+            String.format("missing %s function at 0x%08x", role, functionAddress));
 
         DecompInterface decompiler = new DecompInterface();
         decompiler.openProgram(currentProgram);
         DecompileResults results = decompiler.decompileFunction(function, 60, monitor);
         require(results.decompileCompleted(),
-            "worker decompilation failed: " + results.getErrorMessage());
+            role + " decompilation failed: " + results.getErrorMessage());
 
         return results.getDecompiledFunction().getC();
     }
 
     @Override
     public void run() throws Exception {
+        String ghidraVersion = Application.getApplicationVersion();
+        boolean isGhidra122 = ghidraVersion.equals("12.2")
+            || ghidraVersion.startsWith("12.2.")
+            || ghidraVersion.startsWith("12.2 ");
+        require(isGhidra122,
+            "expected Ghidra 12.2 decompiler output, got " + ghidraVersion);
         require(getScriptArgs().length == 3,
             "usage: VerifyMmmPpUsoundConsumerRoute.java MMM_PP.AL USOUND.DRV UDISK.DRV");
         byte[] mmmPp = Files.readAllBytes(Paths.get(getScriptArgs()[0]));
@@ -136,11 +147,27 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
         require(readProgramWord(MODULE_5_STUB) == 0xe8056b05L,
             "module-5 import stub bytes changed");
 
-        String workerBody = decompileFunction(REGISTERED_WORKER);
+        String workerBody = decompileFunction(REGISTERED_WORKER, "worker");
         require(workerBody.contains("FUN_bfc136dc("),
             "registered worker no longer calls FUN_bfc136dc");
         require(!workerBody.contains("FUN_bfc13608("),
             "registered worker now directly calls the module-5/op-4 helper");
+
+        require(readProgramWord(WORKER_CALLBACK_CELL) == (WORKER_CALLBACK | 1L),
+            "registered worker callback pointer changed");
+        require(readProgramWord(CALLBACK_OPERATION_CELL) == (MODULE_0C_STUB | 1L),
+            "worker callback no longer uses the module-0x0c stub");
+        require(readProgramWord(MODULE_0C_STUB) == 0xe8056b0cL,
+            "module-0x0c stub bytes changed");
+        String callbackBody = decompileFunction(WORKER_CALLBACK, "worker callback");
+        require(callbackBody.contains("(*_UNK_68052e44)(2,param_1[7],0,0xc)"),
+            "worker callback no longer issues module-0x0c operation 0x0c");
+        require(callbackBody.contains("(*_UNK_68052e44)(0,param_1 + 0x22,0,0x12)"),
+            "worker callback no longer issues the first module-0x0c operation 0x12");
+        require(callbackBody.contains("(*_UNK_68052e44)(1,param_1[0x27],0,0x12)"),
+            "worker callback no longer issues the second module-0x0c operation 0x12");
+        require(!callbackBody.contains("FUN_bfc13608("),
+            "worker callback now directly calls the module-5/op-4 helper");
 
         long operation3 = operationPointer(usound, USOUND_OPERATION_TABLE_OFFSET, 3);
         long operation4 = operationPointer(usound, USOUND_OPERATION_TABLE_OFFSET, 4);
@@ -173,14 +200,16 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
             "MMM_PP SLOT-5 OP-4 ROUTE STATIC PASS call=0x%08x module=0x05 operation=0x04 "
                 + "usound-table[3]=0x%08x usound-table[4]=0x%08x target=FUN_bfc31654 "
                 + "udisk-table[4]=0x%08x wrapper-call-cell=0x%08x helper=0x%08x active-driver=UNKNOWN "
-                + "worker=0xbfc13768 worker-op4-direct=absent indirect-worker-targets=UNKNOWN "
+                + "worker=0xbfc13768 callback=0x%08x callback-conditional-ops=module0x0c:{0x0c,0x12} "
+                + "callback-op4-direct=absent worker-op4-direct=absent "
                 + "operation-dispatch-mapping=INFERENCE producer-ring-link=UNKNOWN",
             CALL_SEQUENCE + 6,
             operation3,
             operation4,
             udiskOperation4,
             UDISK_OP4_HELPER_CELL,
-            EXPECTED_UDISK_OP4_HELPER
+            EXPECTED_UDISK_OP4_HELPER,
+            WORKER_CALLBACK
         ));
     }
 }
