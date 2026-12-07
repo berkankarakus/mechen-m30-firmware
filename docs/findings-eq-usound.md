@@ -575,7 +575,13 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `FUN_bfc136dc`. Its callback pointer at `0xbfc138b8` resolves to
   `FUN_68052d00`; its conditional branches call module `0x0c` operations
   `0x0c` and `0x12` (twice), and it has no direct call to the module-5/op-4 helper
-  `FUN_bfc13608`. This does not exclude other indirect worker targets. The
+  `FUN_bfc13608`. Separately, `FUN_68012eb0` passes MIPS16 callback pointer
+  `0xbfc13599` to kernel slot `0x0f`, op `0x21`, when `state+0xb0 == -1`;
+  `0xbfc13599` is the entry to `FUN_bfc13598`, whose body contains the op-4
+  call. The p-code probe substitutes the kernel result and confirms it is
+  stored at `state+0xb0`; op `0x21` semantics and whether the kernel invokes
+  the callback remain UNKNOWN. This is a candidate callback route to op 4,
+  not proof of runtime delivery. Other indirect worker targets remain UNKNOWN. The
   producer ring has not
   been linked to the consumer's `0x9fc34000` ring, so the PCM data route
   remains UNKNOWN. This does not prove that the application has no audio-data
