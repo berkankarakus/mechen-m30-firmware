@@ -560,10 +560,14 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   loop ends through another opaque callback slot at `0x40095228(param_1)`.
   Neither visible callback tuple carries an explicit PCM buffer, sample rate,
   or byte count. `FUN_40095228` still crosses unresolved instructions around
-  `0x40095246`/`0x4009524c`, and no AP-to-`FUN_bfc31654`/module-`0x10` path was
-  established. This narrows the missing boundary to indirect callbacks or
-  resident services; it does not prove that the application has no audio-data
-  handoff.
+  `0x40095246`/`0x4009524c`; this `usound.ap` path does not establish a direct
+  call to `FUN_bfc31654`/module `0x10`. A separate hash-pinned static probe
+  found an `mmm_pp.al` module-5/op-4 call and USOUND operation-table entry 4
+  points to `FUN_bfc31654` (`tools/ghidra/run_mmm_pp_usound_consumer_route_probe.sh`).
+  The fixed-ROM module dispatcher mapping remains INFERENCE, and the producer
+  ring has not been linked to the consumer's `0x9fc34000` ring: the PCM data
+  route is still UNKNOWN. This does not prove that the application has no
+  audio-data handoff.
 - A raw-pointer scan finds four uses of resident entry `0xbfc166ad` in the
   hash-pinned `usound.ap`; Ghidra decompilation identifies their callsites as
   `FUN_40054c00`, `FUN_40094c00`, `FUN_40094e88`, and `FUN_400950c0`. Their
