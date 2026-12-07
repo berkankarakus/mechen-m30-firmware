@@ -25,6 +25,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
     private static final long MODULE_5_BREAK = 0xbfc166aeL;
     private static final long MODULE_0B_BREAK = 0xbfc166aaL;
     private static final long MODULE_6_BREAK = 0xbfc166b2L;
+    private static final long DRIVER_MODULE_10_BREAK = 0xbfc326a8L;
     private static final long KERNEL_IMPORTS_START = 0xbfc16400L;
     private static final long KERNEL_IMPORTS_END = 0xbfc16420L;
     private static final long KEY_POLL = 0x40094cccL;
@@ -35,18 +36,31 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
     private static final long DRIVER_SET_CUR_ENTRY = 0xbfc303c4L;
     private static final long DRIVER_STATE_SNAPSHOT_ENTRY = 0xbfc3154cL;
     private static final long DRIVER_DATA = 0x9fc33c00L;
+    private static final long DRIVER_CODE = 0xbfc30000L;
     private static final long DRIVER_MMIO = 0xc0080000L;
     private static final long DRIVER_SETUP = DRIVER_MMIO + 0x180;
     private static final long DRIVER_EP0_OUT_FIFO = DRIVER_MMIO + 0x140;
     private static final int DRIVER_DATA_FILE_OFFSET = 0x2900;
     private static final int DRIVER_DATA_LENGTH = 0x154;
+    private static final int DRIVER_CODE_FILE_OFFSET = 0x200;
+    private static final int DRIVER_CODE_LENGTH = 0x26b0;
     private static final int DRIVER_VOLUME_OFFSET = 0x1e0;
+    private static final long DAC_BANK_BASE = 0x9000L;
+    private static final int DAC_BANK_FILE_OFFSET = 0x0b00;
+    private static final int DAC_BANK_LENGTH = 0x400;
+    private static final long DAC_OP1_ENTRY = 0x926cL;
+    private static final long DAC_WRITE_HELPER = 0x0b009344L;
+    private static final long DAC_STOP = 0x700310L;
     private static final String EXPECTED_SHA256 =
         "e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf";
     private static final String EXPECTED_DRIVER_SHA256 =
         "e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc";
+    private static final String EXPECTED_DAC_SHA256 =
+        "a3d21100a8fd324a77c08aaecf444ddc4f66ace56bd9dfbdc228e508ef956a33";
 
     private byte[] driverDataSegment;
+    private byte[] driverCodeSegment;
+    private byte[] dacDriver;
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -100,6 +114,171 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
         emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
     }
 
+    private boolean handleDriverModule10(EmulatorHelper emulator, long pc)
+        throws Exception {
+        if (pc != DRIVER_MODULE_10_BREAK) {
+            return false;
+        }
+
+        long destination = register(emulator, "a0");
+        long sourceOrValue = register(emulator, "a1");
+        int length = (int)register(emulator, "a2");
+        long operation = register(emulator, "a3");
+        require(length >= 0 && length <= 0x1000,
+            String.format("unexpected module-0x10 length %d", length));
+
+        if (operation == 0) {
+            byte[] bytes = emulator.readMemory(address(sourceOrValue), length);
+            emulator.writeMemory(address(destination), bytes);
+        }
+        else if (operation == 1) {
+            byte[] bytes = new byte[length];
+            Arrays.fill(bytes, (byte)sourceOrValue);
+            emulator.writeMemory(address(destination), bytes);
+        }
+        else {
+            throw new Exception(String.format(
+                "unsupported module-0x10 operation %d",
+                operation
+            ));
+        }
+
+        returnFromCall(emulator, 0);
+
+        return true;
+    }
+
+    private void mapDriverSegments(byte[] driver) throws Exception {
+        driverCodeSegment = Arrays.copyOfRange(
+            driver,
+            DRIVER_CODE_FILE_OFFSET,
+            DRIVER_CODE_FILE_OFFSET + DRIVER_CODE_LENGTH
+        );
+        MemoryBlock codeBlock = currentProgram.getMemory().createInitializedBlock(
+            "usound_volume_driver_code",
+            address(DRIVER_CODE),
+            new ByteArrayInputStream(driverCodeSegment),
+            driverCodeSegment.length,
+            monitor,
+            false
+        );
+        codeBlock.setRead(true);
+        codeBlock.setExecute(true);
+        currentProgram.getProgramContext().setValue(
+            currentProgram.getRegister("ISA_MODE"),
+            address(DRIVER_CODE),
+            address(DRIVER_CODE + DRIVER_CODE_LENGTH - 1L),
+            BigInteger.ONE
+        );
+
+        driverDataSegment = Arrays.copyOfRange(
+            driver,
+            DRIVER_DATA_FILE_OFFSET,
+            DRIVER_DATA_FILE_OFFSET + DRIVER_DATA_LENGTH
+        );
+    }
+
+    private void mapDacBank() throws Exception {
+        byte[] bankBytes = Arrays.copyOfRange(
+            dacDriver,
+            DAC_BANK_FILE_OFFSET,
+            DAC_BANK_FILE_OFFSET + DAC_BANK_LENGTH
+        );
+        MemoryBlock bank = currentProgram.getMemory().createInitializedBlock(
+            "usound_volume_dac_bank_a0",
+            address(DAC_BANK_BASE),
+            new ByteArrayInputStream(bankBytes),
+            bankBytes.length,
+            monitor,
+            false
+        );
+        bank.setRead(true);
+        bank.setWrite(true);
+        bank.setExecute(true);
+        currentProgram.getProgramContext().setValue(
+            currentProgram.getRegister("ISA_MODE"),
+            address(DAC_BANK_BASE),
+            address(DAC_BANK_BASE + bankBytes.length - 1L),
+            BigInteger.ONE
+        );
+    }
+
+    private void runDacOperationOne(
+        EmulatorHelper emulator,
+        long value,
+        List<String> writes
+    ) throws Exception {
+        long callerStack = register(emulator, "sp");
+        long callerReturn = register(emulator, "ra");
+        emulator.writeRegister("sp", STACK - 0x400);
+        emulator.writeRegister("ra", DAC_STOP | 1L);
+        emulator.writeRegister("a0", value);
+        emulator.writeRegister("a1", 0);
+        emulator.writeRegister("a2", 0);
+        emulator.writeRegister("a3", 0);
+        emulator.writeRegister("pc", DAC_OP1_ENTRY);
+
+        boolean returned = false;
+        for (int step = 0; step < 20000; step++) {
+            long pc = register(emulator, "pc") & ~1L;
+            if (pc == DAC_STOP) {
+                require(register(emulator, "v0") == 1,
+                    "drv_dac operation 1 returned an unexpected result");
+                returned = true;
+
+                break;
+            }
+
+            if (pc == DAC_WRITE_HELPER) {
+                long stack = register(emulator, "sp");
+                int count = (int)word(emulator, stack + 0x10) & 0xff;
+                writes.add(String.format(
+                    "dev=0x%02x bytes=%02x,%02x,%02x count=%d",
+                    register(emulator, "a0") & 0xff,
+                    register(emulator, "a1") & 0xff,
+                    register(emulator, "a2") & 0xff,
+                    register(emulator, "a3") & 0xff,
+                    count
+                ));
+                returnFromCall(emulator, 0);
+
+                continue;
+            }
+
+            if ((pc & 0xffff0000L) == 0x1b000000L) {
+                emulator.writeRegister("pc", pc & 0xfffeL);
+                emulator.setContextRegister(
+                    currentProgram.getRegister("ISA_MODE"),
+                    BigInteger.ONE
+                );
+
+                continue;
+            }
+
+            if (!currentProgram.getMemory().contains(address(pc))) {
+                throw new Exception(String.format(
+                    "drv_dac operation 1 reached unmapped address 0x%08x",
+                    pc
+                ));
+            }
+
+            emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
+            if (!emulator.step(monitor)) {
+                throw new Exception(String.format(
+                    "drv_dac operation 1 stopped at 0x%08x: %s",
+                    pc,
+                    emulator.getLastError()
+                ));
+            }
+        }
+
+        require(returned, "drv_dac operation 1 exceeded its step limit");
+        emulator.writeRegister("sp", callerStack);
+        emulator.writeRegister("ra", callerReturn);
+        emulator.writeRegister("pc", callerReturn & ~1L);
+        emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
+    }
+
     private int runDriverSetCur(EmulatorHelper emulator, int rawVolume) throws Exception {
         byte[] payload = {
             (byte)rawVolume,
@@ -123,6 +302,10 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                         && (stored[1] & 0xff) == ((rawVolume >>> 8) & 0xff),
                     String.format("driver SET_CUR did not store raw volume 0x%04x", rawVolume));
                 return step;
+            }
+
+            if (handleDriverModule10(emulator, pc)) {
+                continue;
             }
 
             if (!emulator.step(monitor)) {
@@ -190,6 +373,42 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
         throw new IllegalArgumentException("unexpected raw volume case");
     }
 
+    private List<String> expectedDacWrites(int rawVolume) {
+        if (rawVolume == 0xe3a0) {
+            return List.of(
+                "dev=0x34 bytes=58,ea,bd count=2",
+                "dev=0xc0 bytes=02,62,00 count=1",
+                "dev=0x34 bytes=56,fe,b0 count=2"
+            );
+        }
+
+        if (rawVolume == 0xf1c8) {
+            return List.of(
+                "dev=0x34 bytes=58,ea,bd count=2",
+                "dev=0xc0 bytes=02,47,00 count=1",
+                "dev=0x34 bytes=56,fc,90 count=2"
+            );
+        }
+
+        if (rawVolume == 0xfff0) {
+            return List.of(
+                "dev=0x34 bytes=58,ea,bd count=2",
+                "dev=0xc0 bytes=02,2c,00 count=1",
+                "dev=0x34 bytes=56,fa,70 count=2"
+            );
+        }
+
+        if (rawVolume == 0xfff1) {
+            return List.of(
+                "dev=0x34 bytes=58,ea,bd count=2",
+                "dev=0xc0 bytes=02,c0,00 count=1",
+                "dev=0x34 bytes=56,c0,00 count=2"
+            );
+        }
+
+        throw new IllegalArgumentException("unexpected raw volume case");
+    }
+
     private void runCase(
         int rawVolume,
         boolean changed,
@@ -198,6 +417,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
     ) throws Exception {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> dacCalls = new ArrayList<>();
+        List<String> dacWrites = new ArrayList<>();
         List<String> moduleCalls = new ArrayList<>();
         List<String> helperCalls = new ArrayList<>();
         List<String> alternateHelperCalls = new ArrayList<>();
@@ -340,8 +560,21 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                             argument2,
                             argument3
                         ));
-                        observedBoundary = true;
-                        break;
+
+                        if (dacDriver != null) {
+                            runDacOperationOne(emulator, argument0, dacWrites);
+
+                            if (useRealDriverState) {
+                                observedBoundary = true;
+
+                                break;
+                            }
+                        }
+                        else {
+                            observedBoundary = true;
+
+                            break;
+                        }
                     } else if (slot == 6 && operation == 2) {
                         syntheticExternalCalls++;
                         writeWord(emulator, argument0, 1);
@@ -357,6 +590,12 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                     }
 
                     returnFromCall(emulator, 0);
+                    continue;
+                }
+
+                if (handleDriverModule10(emulator, pc)) {
+                    syntheticExternalCalls++;
+
                     continue;
                 }
 
@@ -377,6 +616,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
 
             println("USOUND VOLUME TRACE " + moduleCalls);
             println("USOUND VOLUME HELPER " + helperCalls);
+            println("USOUND VOLUME DAC I2C " + dacWrites);
             require(observedBoundary,
                 "USOUND volume path did not reach its observation boundary");
             require(stateReads == 1, "expected one module-5 state read");
@@ -384,6 +624,13 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
             require(clearCalls == (changed ? 1 : 0), "unexpected change acknowledgement count");
             require(dacCalls.isEmpty() == !(changed && volumeMode == 1),
                 "DAC calls did not follow the synthetic volume-change flag");
+            if (dacDriver != null && !dacCalls.isEmpty()) {
+                require(!dacWrites.isEmpty(),
+                    "real drv_dac operation 1 produced no I2C helper calls");
+                require(dacWrites.equals(expectedDacWrites(rawVolume)),
+                    "real drv_dac operation 1 emitted unexpected I2C helper arguments: "
+                        + dacWrites);
+            }
             require(helperLevels.size() == (changed && volumeMode == 1 ? 1 : 0),
                 "unexpected mapped volume helper call count");
             require(alternateHelperCalls.size() == (changed && volumeMode != 1 ? 1 : 0),
@@ -405,7 +652,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                 rawVolume,
                 changed ? 1 : 0,
                 volumeMode,
-                useRealDriverState ? "candidate-op0" : "synthetic",
+                useRealDriverState ? "candidate-op0-real-code" : "synthetic",
                 stateReads,
                 clearCalls,
                 helperCalls,
@@ -413,6 +660,9 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
                 dacCalls,
                 syntheticExternalCalls
             ));
+            if (dacDriver != null) {
+                println("USOUND VOLUME DAC I2C WRITES " + dacWrites);
+            }
         } finally {
             emulator.dispose();
         }
@@ -420,23 +670,28 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 1 || getScriptArgs().length == 2,
-            "usage: probe USOUND_AP_PATH [USOUND_DRV_PATH]");
+        require(getScriptArgs().length == 1 || getScriptArgs().length == 3,
+            "usage: probe USOUND_AP_PATH [USOUND_DRV_PATH DRV_DAC_PATH]");
         String actualSha256 = sha256(getScriptArgs()[0]);
         require(EXPECTED_SHA256.equals(actualSha256),
             "usound.ap SHA-256 mismatch: " + actualSha256);
 
-        if (getScriptArgs().length == 2) {
+        if (getScriptArgs().length == 3) {
             byte[] driver = Files.readAllBytes(Paths.get(getScriptArgs()[1]));
             require(EXPECTED_DRIVER_SHA256.equals(sha256(getScriptArgs()[1])),
                 "usound.drv SHA-256 mismatch: " + sha256(getScriptArgs()[1]));
+            require(DRIVER_CODE_FILE_OFFSET + DRIVER_CODE_LENGTH <= driver.length,
+                "usound.drv code segment is truncated");
             require(DRIVER_DATA_FILE_OFFSET + DRIVER_DATA_LENGTH <= driver.length,
                 "usound.drv data segment is truncated");
-            driverDataSegment = Arrays.copyOfRange(
-                driver,
-                DRIVER_DATA_FILE_OFFSET,
-                DRIVER_DATA_FILE_OFFSET + DRIVER_DATA_LENGTH
-            );
+            mapDriverSegments(driver);
+
+            dacDriver = Files.readAllBytes(Paths.get(getScriptArgs()[2]));
+            require(EXPECTED_DAC_SHA256.equals(sha256(getScriptArgs()[2])),
+                "drv_dac.drv SHA-256 mismatch: " + sha256(getScriptArgs()[2]));
+            require(DAC_BANK_FILE_OFFSET + DAC_BANK_LENGTH <= dacDriver.length,
+                "drv_dac bank A0 is truncated");
+            mapDacBank();
 
             MemoryBlock driverRam = currentProgram.getMemory().createInitializedBlock(
                 "usound_volume_driver_ram",
@@ -448,6 +703,7 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
             );
             driverRam.setRead(true);
             driverRam.setWrite(true);
+            driverRam.setExecute(true);
 
             MemoryBlock mmio = currentProgram.getMemory().createInitializedBlock(
                 "usound_volume_driver_mmio",
@@ -483,9 +739,10 @@ public class RunUsoundVolumeToDacProbe extends GhidraScript {
             runCase(0xf1c8, true, 1, true);
         }
         println(String.format(
-            "USOUND VOLUME ROUTE P-CODE PASS baseline-cases=6 total-cases=%d synthetic=pre-poll-init-skip,key-poll,module5-ack,unmapped-externals driver-join=%s observed=alternate-helper-or-drv_dac-op1 stop=STOP-or-drv_dac-op1",
+            "USOUND VOLUME ROUTE P-CODE PASS baseline-cases=6 total-cases=%d synthetic=pre-poll-init-skip,key-poll,module5-ack,module10-libc,unmapped-externals driver-join=%s dac-code=%s i2c-helper=synthetic",
             driverDataSegment == null ? 6 : 7,
-            driverDataSegment == null ? "not-run" : "candidate-op0"
+            driverDataSegment == null ? "not-run" : "candidate-op0-real-code",
+            dacDriver == null ? "not-run" : "real-drv_dac-op1"
         ));
     }
 }
