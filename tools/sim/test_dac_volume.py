@@ -6,9 +6,12 @@ from dac_volume import (
     DEFAULT_USOUND_VOLUME_SELECTOR,
     DacCall,
     I2cWrite,
+    MmioRegisterValue,
     ModuleOperation,
     OP_BOTH,
     USOUND_VOLUME_SELECTOR_CONFIG_ITEM,
+    auddev_op2_register_values,
+    auddev_op20_register_values,
     dac_op1_writes,
     dac_op2_writes,
     dac_op3_writes,
@@ -184,6 +187,52 @@ class UsoundVolumeTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 with self.assertRaises(ValueError):
                     usound_volume_dispatch_target(selector)
+
+
+class AuddevSelectorOperationTests(unittest.TestCase):
+    def test_operation_two_preserves_documented_register_bits(self):
+        self.assertEqual(
+            auddev_op2_register_values(7, 0xBE, 0xA5A50040, 0xDEADBE00, 0x12345600),
+            (
+                MmioRegisterValue(0xC0050024, 0x1C7),
+                MmioRegisterValue(0xC0050014, 0xDEADBEBE),
+                MmioRegisterValue(0xC0050018, 0x123456BE),
+            ),
+        )
+
+    def test_operation_twenty_selects_and_publishes_bit_seventeen(self):
+        self.assertEqual(
+            auddev_op20_register_values(0x11, 0xAB100001, 0x55667788),
+            (
+                MmioRegisterValue(0xC016004C, 0xAB020000),
+                MmioRegisterValue(0xC0160048, 0xAB020000),
+            ),
+        )
+
+    def test_operation_twenty_clamps_selector_to_bit_twenty_three(self):
+        self.assertEqual(
+            auddev_op20_register_values(0x18, 0xAB100001, 0x55667788),
+            (
+                MmioRegisterValue(0xC016004C, 0xAB800000),
+                MmioRegisterValue(0xC0160048, 0xAB800000),
+            ),
+        )
+
+    def test_operation_twenty_does_not_publish_an_already_selected_bit(self):
+        self.assertEqual(
+            auddev_op20_register_values(0x17, 0xAB800000, 0x12345678),
+            (
+                MmioRegisterValue(0xC016004C, 0xAB800000),
+                MmioRegisterValue(0xC0160048, 0x12345678),
+            ),
+        )
+
+    def test_audio_device_arguments_and_registers_must_fit_words(self):
+        with self.assertRaises(ValueError):
+            auddev_op2_register_values(0x100000000, 0, 0, 0, 0)
+
+        with self.assertRaises(ValueError):
+            auddev_op20_register_values(0, 0, -1)
 
     def test_default_selector_matches_hash_pinned_config_item_one(self):
         config = CONFIG.read_bytes()

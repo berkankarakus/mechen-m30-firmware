@@ -216,6 +216,21 @@ public class RunUsoundAuddevSelectorOpsProbe extends GhidraScript {
                 op20Steps
             ));
 
+            writeWord(emulator, MMIO_SELECT + 0x4c, 0xab100001L);
+            writeWord(emulator, MMIO_SELECT + 0x48, 0x55667788L);
+            execute(emulator, OP20, 0x18, 0);
+            require(readWord(emulator, MMIO_SELECT + 0x4c) == 0xab800000L,
+                "aud_dev operation 0x14 did not clamp 0x18 to bit 23");
+            require(readWord(emulator, MMIO_SELECT + 0x48) == 0xab800000L,
+                "aud_dev operation 0x14 did not publish the clamped selection");
+
+            writeWord(emulator, MMIO_SELECT + 0x48, 0x12345678L);
+            execute(emulator, OP20, 0x17, 0);
+            require(readWord(emulator, MMIO_SELECT + 0x4c) == 0xab800000L,
+                "aud_dev operation 0x14 changed an already selected bit");
+            require(readWord(emulator, MMIO_SELECT + 0x48) == 0x12345678L,
+                "aud_dev operation 0x14 published when the requested bit was already selected");
+
             println("USOUND AUDDEV SELECTOR OPS P-CODE PASS real_mips16=true "
                 + "synthetic=mmio,ram,return-address hardware-effect=unverified");
         }

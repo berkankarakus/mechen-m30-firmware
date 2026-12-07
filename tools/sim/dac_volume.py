@@ -58,6 +58,11 @@ PERCENT_FULL = 100
 PERCENT_MODE_ONE = 0x51
 USOUND_VOLUME_SELECTOR_CONFIG_ITEM = 1
 DEFAULT_USOUND_VOLUME_SELECTOR = 1
+AUDDEV_OP2_CONTROL_REGISTER = 0xC0050024
+AUDDEV_OP2_VALUE_REGISTER_A = 0xC0050014
+AUDDEV_OP2_VALUE_REGISTER_B = 0xC0050018
+AUDDEV_OP20_SELECTION_REGISTER = 0xC016004C
+AUDDEV_OP20_PUBLISHED_REGISTER = 0xC0160048
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,14 @@ class DacCall:
 
     operation: int
     argument: int
+
+
+@dataclass(frozen=True)
+class MmioRegisterValue:
+    """A modeled final value for one audio-device MMIO register."""
+
+    address: int
+    value: int
 
 
 def _byte(value: int, name: str) -> int:
@@ -231,3 +244,60 @@ def usound_volume_dispatch_target(selector: int) -> ModuleOperation | None:
         return None
 
     return USOUND_VOLUME_DISPATCH_TARGETS[selector]
+
+
+def _word(value: int, name: str) -> int:
+    if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError(f"{name} must fit one unsigned word")
+
+    return value
+
+
+def auddev_op2_register_values(
+    argument0: int,
+    argument1: int,
+    control_before: int,
+    value_a_before: int,
+    value_b_before: int,
+) -> tuple[MmioRegisterValue, MmioRegisterValue, MmioRegisterValue]:
+    """Return the three register values written by aud_dev operation 2."""
+    _word(argument0, "argument0")
+    _word(argument1, "argument1")
+    _word(control_before, "control_before")
+    _word(value_a_before, "value_a_before")
+    _word(value_b_before, "value_b_before")
+
+    control = ((argument0 | 0xFFFFFF80) & 0xFF) | (control_before & 0x40) | 0x100
+    value_a = (value_a_before & 0xFFFFFF00) | (argument1 & 0xFF)
+    value_b = (value_b_before & 0xFFFFFF00) | (argument1 & 0xFF)
+
+    return (
+        MmioRegisterValue(AUDDEV_OP2_CONTROL_REGISTER, control),
+        MmioRegisterValue(AUDDEV_OP2_VALUE_REGISTER_A, value_a),
+        MmioRegisterValue(AUDDEV_OP2_VALUE_REGISTER_B, value_b),
+    )
+
+
+def auddev_op20_register_values(
+    argument: int,
+    selection_before: int,
+    published_before: int,
+) -> tuple[MmioRegisterValue, MmioRegisterValue]:
+    """Return final MMIO values after aud_dev operation 0x14."""
+    _word(argument, "argument")
+    _word(selection_before, "selection_before")
+    _word(published_before, "published_before")
+
+    selected_bit = 1 << min(argument, 0x17)
+    if selection_before & 0x00FFFFFF == selected_bit:
+        return (
+            MmioRegisterValue(AUDDEV_OP20_SELECTION_REGISTER, selection_before),
+            MmioRegisterValue(AUDDEV_OP20_PUBLISHED_REGISTER, published_before),
+        )
+
+    selection_after = (selection_before & 0xFF000000) | selected_bit
+
+    return (
+        MmioRegisterValue(AUDDEV_OP20_SELECTION_REGISTER, selection_after),
+        MmioRegisterValue(AUDDEV_OP20_PUBLISHED_REGISTER, selection_after),
+    )
