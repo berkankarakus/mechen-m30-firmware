@@ -469,5 +469,7 @@ public class RunUsoundInterfaceProbe extends GhidraScript {
         runCase(dataSegment, 0, 0);
         runCase(dataSegment, 0, 1);
         runCase(dataSegment, 0, 2);
+        runCase(dataSegment, 2, 1);
+        runCase(dataSegment, 0xff, 1);
     }
 }

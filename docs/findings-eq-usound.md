@@ -348,7 +348,11 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   `wIndex=1`. A tracked matrix later varied `wIndex` across 0, 1, 2, `0x0100`,
   and `0xffff`: all were ACKed, but only index 1 with alternate setting 1
   cleared the ring fields. Alternate setting 0 was ACKed and preserved the
-  fields for indices 0, 1, and 2. The run also exercises mute/volume
+  fields for indices 0, 1, and 2. The checked-in matrix now also tests
+  interface 1 with alternate settings 2 and `0xff`; both are ACKed and leave
+  all seeded ring fields unchanged. This records handler behavior for those
+  out-of-descriptor values, not a claim that a USB host should issue them. The
+  run also exercises mute/volume
   GET/SET, HID idle, descriptor lookup, IN packet chunking, and the observed
   ACK/stall register writes. MMIO status transitions and real USB timing were
   not modeled, so these are software-handler results, not a device USB test.
@@ -403,12 +407,13 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
 - `tools/ghidra/run_usound_interface_probe.sh` now replays the real
   `SET_INTERFACE` handler from the hash-locked `usound.drv` in Ghidra p-code.
   With synthetic MMIO, the probe tests `wIndex` 0, 1, 2, `0x0100`, and
-  `0xffff` at alternate setting 1, plus alternate setting 0 for indices 0–2.
-  Every tested request is ACKed; only `(wIndex=1,wValue=1)` clears the
-  producer/consumer offsets, queued-byte count, and reset signal. The other
-  tested combinations preserve their sentinels. The host model supports only
-  descriptor interfaces 0–2 and alternate settings 0–1; out-of-contract
-  values remain fail-closed. This is a narrow reproducible part of the broader
+  `0xffff` at alternate setting 1, alternate setting 0 for indices 0–2, and
+  alternate settings 2 and `0xff` for interface 1. Every tested request is
+  ACKed; only `(wIndex=1,wValue=1)` clears the producer/consumer offsets,
+  queued-byte count, and reset signal. The other tested combinations preserve
+  their sentinels. The host model supports only descriptor interfaces 0–2 and
+  alternate settings 0–1; out-of-contract values remain fail-closed. This is
+  a narrow reproducible part of the broader
   scratchpad EP0 run, not a USB-controller or hardware timing model.
 - The same hash-locked p-code probe also runs Feature Unit `GET_MIN`, `GET_MAX`,
   and `GET_RES` (`bRequest` `0x82`, `0x83`, and `0x84`). It checks the returned
