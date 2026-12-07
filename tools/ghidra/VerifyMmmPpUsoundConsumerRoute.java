@@ -1,5 +1,8 @@
 import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.DecompInterface;
+import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -10,6 +13,7 @@ import java.util.HexFormat;
 /** Verify mmm_pp's module-5 op-4 call and the corresponding USOUND table entry. */
 public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
     private static final long CALL_SEQUENCE = 0xbfc13602L;
+    private static final long REGISTERED_WORKER = 0xbfc13768L;
     private static final long IMPORT_POINTER = 0xbfc136d4L;
     private static final long MODULE_5_STUB = 0xbfc13a68L;
     private static final long EXPECTED_MODULE_5_POINTER = 0xbfc13a69L;
@@ -83,6 +87,26 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
             ));
     }
 
+    private String decompileFunction(long functionAddress) throws Exception {
+        Address entry = address(functionAddress);
+        Function function = getFunctionAt(entry);
+        if (function == null) {
+            disassemble(entry);
+            function = createFunction(entry, null);
+        }
+
+        require(function != null,
+            String.format("missing worker function at 0x%08x", functionAddress));
+
+        DecompInterface decompiler = new DecompInterface();
+        decompiler.openProgram(currentProgram);
+        DecompileResults results = decompiler.decompileFunction(function, 60, monitor);
+        require(results.decompileCompleted(),
+            "worker decompilation failed: " + results.getErrorMessage());
+
+        return results.getDecompiledFunction().getC();
+    }
+
     @Override
     public void run() throws Exception {
         require(getScriptArgs().length == 3,
@@ -111,6 +135,12 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
             "mmm_pp module-5 import pointer changed");
         require(readProgramWord(MODULE_5_STUB) == 0xe8056b05L,
             "module-5 import stub bytes changed");
+
+        String workerBody = decompileFunction(REGISTERED_WORKER);
+        require(workerBody.contains("FUN_bfc136dc("),
+            "registered worker no longer calls FUN_bfc136dc");
+        require(!workerBody.contains("FUN_bfc13608("),
+            "registered worker now directly calls the module-5/op-4 helper");
 
         long operation3 = operationPointer(usound, USOUND_OPERATION_TABLE_OFFSET, 3);
         long operation4 = operationPointer(usound, USOUND_OPERATION_TABLE_OFFSET, 4);
@@ -143,6 +173,7 @@ public class VerifyMmmPpUsoundConsumerRoute extends GhidraScript {
             "MMM_PP SLOT-5 OP-4 ROUTE STATIC PASS call=0x%08x module=0x05 operation=0x04 "
                 + "usound-table[3]=0x%08x usound-table[4]=0x%08x target=FUN_bfc31654 "
                 + "udisk-table[4]=0x%08x wrapper-call-cell=0x%08x helper=0x%08x active-driver=UNKNOWN "
+                + "worker=0xbfc13768 worker-op4-direct=absent indirect-worker-targets=UNKNOWN "
                 + "operation-dispatch-mapping=INFERENCE producer-ring-link=UNKNOWN",
             CALL_SEQUENCE + 6,
             operation3,

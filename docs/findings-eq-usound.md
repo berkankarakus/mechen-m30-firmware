@@ -570,8 +570,11 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   that pointer resolves to `FUN_bfc312c0`. The MEngine-side call setup fits
   the USOUND consumer's destination/length-pointer shape better than the
   UDISK wrapper's two-argument helper; this is INFERENCE, since the active
-  driver and fixed-ROM dispatch mapping are unknown. The producer ring
-  has not been linked to the consumer's `0x9fc34000` ring, so the PCM data route
+  driver and fixed-ROM dispatch mapping are unknown. The registered `mmm_pp`
+  worker (`FUN_bfc13768`, established by the attach probe) directly calls
+  `FUN_bfc136dc` and does not directly call the op-4 helper `FUN_bfc13608`;
+  any indirect route to that helper remains UNKNOWN. The producer ring has not
+  been linked to the consumer's `0x9fc34000` ring, so the PCM data route
   remains UNKNOWN. This does not prove that the application has no audio-data
   handoff.
 - A raw-pointer scan finds four uses of resident entry `0xbfc166ad` in the
