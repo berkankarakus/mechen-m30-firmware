@@ -22,6 +22,17 @@ public class RunUsoundAppFormatConfigProbe extends GhidraScript {
     private static final long STOP = 0x700300L;
     private static final long CONFIG_GETTER = 0x4851464cL;
     private static final long MODULE_5_BREAK = 0xbfc166aeL;
+    private static final long DRIVER_SETTER = 0xbfc31628L;
+    private static final long DRIVER_COPY_STUB = 0xbfc326a8L;
+    private static final long DRIVER_RETURN = 0x700320L;
+    private static final long DRIVER_CODE = 0xbfc30000L;
+    private static final long DRIVER_DATA = 0x9fc33c00L;
+    private static final long FORMAT_FLAG = 0x9fc33e20L;
+    private static final int DRIVER_CODE_FILE_OFFSET = 0x200;
+    private static final int DRIVER_CODE_LENGTH = 0x26b0;
+    private static final int DRIVER_DATA_FILE_OFFSET = 0x2900;
+    private static final int DRIVER_DATA_LENGTH = 0x154;
+    private static final int DRIVER_BSS_LENGTH = 0xd4;
     private static final long RAM = 0x9fc10000L;
     private static final int RAM_SIZE = 0x2000;
     private static final long STACK = RAM + 0x1000L;
@@ -29,12 +40,17 @@ public class RunUsoundAppFormatConfigProbe extends GhidraScript {
         "e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf";
     private static final String EXPECTED_CONFIG_SHA256 =
         "900f814711f50446802ee36bcc2d1560df55b9d2fb4e2d964bb35004517b6d19";
+    private static final String EXPECTED_DRIVER_SHA256 =
+        "e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc";
     private static final int[] CONFIG_ITEMS = {0x107, 0x108, 0x10c, 0x10f, 0x114, 0x115};
     private static final int[] SETTER_LENGTHS = {6, 6, 8, 16, 1, 1};
 
     private byte[] configBin;
     private final List<String> getterCalls = new ArrayList<>();
     private final List<String> setterCalls = new ArrayList<>();
+    private boolean executeDriverSetter;
+    private int driverSetterCalls;
+    private int syntheticCopyCalls;
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -129,7 +145,127 @@ public class RunUsoundAppFormatConfigProbe extends GhidraScript {
             length,
             hex(value, value.length)
         ));
+
+        if (executeDriverSetter) {
+            invokeDriverSetter(emulator, index, source, length);
+            driverSetterCalls++;
+        }
+
         returnFromBoundary(emulator, 0);
+    }
+
+    private void invokeDriverSetter(
+        EmulatorHelper emulator,
+        long index,
+        long source,
+        int length
+    ) throws Exception {
+        long applicationReturn = register(emulator, "ra");
+        emulator.writeRegister("ra", DRIVER_RETURN | 1L);
+        emulator.writeRegister("a0", index);
+        emulator.writeRegister("a1", source);
+        emulator.writeRegister("a2", length);
+        emulator.setContextRegister(
+            currentProgram.getProgramContext().getRegister("ISA_MODE"),
+            BigInteger.ONE
+        );
+        emulator.writeRegister("pc", DRIVER_SETTER);
+
+        for (int steps = 0; steps < 10000; steps++) {
+            long pc = register(emulator, "pc") & ~1L;
+            if (pc == DRIVER_RETURN) {
+                require(register(emulator, "v0") == 0,
+                    String.format("driver setter index %d returned an error", index));
+                emulator.writeRegister("ra", applicationReturn);
+                emulator.setContextRegister(
+                    currentProgram.getProgramContext().getRegister("ISA_MODE"),
+                    BigInteger.ONE
+                );
+                emulator.writeRegister("pc", applicationReturn & ~1L);
+
+                return;
+            }
+
+            if (pc == DRIVER_COPY_STUB) {
+                long destination = register(emulator, "a0");
+                long copySource = register(emulator, "a1");
+                int copyLength = (int)register(emulator, "a2");
+                long copyMode = register(emulator, "a3");
+                require(copyMode == 0,
+                    String.format("unexpected driver copy mode 0x%x", copyMode));
+                require(copyLength >= 0 && copyLength <= 0x10,
+                    String.format("unexpected driver copy length %d", copyLength));
+
+                byte[] bytes = emulator.readMemory(address(copySource), copyLength);
+                emulator.writeMemory(address(destination), bytes);
+                syntheticCopyCalls++;
+                emulator.writeRegister("v0", 0);
+                emulator.setContextRegister(
+                    currentProgram.getProgramContext().getRegister("ISA_MODE"),
+                    BigInteger.ONE
+                );
+                emulator.writeRegister("pc", register(emulator, "ra") & ~1L);
+
+                continue;
+            }
+
+            if (!emulator.step(monitor)) {
+                throw new Exception(String.format(
+                    "driver setter stopped at 0x%08x: %s",
+                    pc,
+                    emulator.getLastError()
+                ));
+            }
+        }
+
+        throw new Exception("driver setter exceeded the instruction limit");
+    }
+
+    private void mapDriver(Memory memory, byte[] driver) throws Exception {
+        byte[] code = Arrays.copyOfRange(
+            driver,
+            DRIVER_CODE_FILE_OFFSET,
+            DRIVER_CODE_FILE_OFFSET + DRIVER_CODE_LENGTH
+        );
+        MemoryBlock codeBlock = memory.createInitializedBlock(
+            "usound_config_probe_driver_code",
+            address(DRIVER_CODE),
+            new ByteArrayInputStream(code),
+            code.length,
+            monitor,
+            false
+        );
+        codeBlock.setRead(true);
+        codeBlock.setExecute(true);
+        currentProgram.getProgramContext().setValue(
+            currentProgram.getProgramContext().getRegister("ISA_MODE"),
+            address(DRIVER_CODE),
+            address(DRIVER_CODE + DRIVER_CODE_LENGTH - 1L),
+            BigInteger.ONE
+        );
+        for (long entry : new long[] {DRIVER_SETTER, 0xbfc31de8L}) {
+            disassemble(address(entry));
+            createFunction(address(entry), null);
+        }
+
+        byte[] data = new byte[DRIVER_DATA_LENGTH + DRIVER_BSS_LENGTH];
+        System.arraycopy(
+            driver,
+            DRIVER_DATA_FILE_OFFSET,
+            data,
+            0,
+            DRIVER_DATA_LENGTH
+        );
+        MemoryBlock dataBlock = memory.createInitializedBlock(
+            "usound_config_probe_driver_data",
+            address(DRIVER_DATA),
+            new ByteArrayInputStream(data),
+            data.length,
+            monitor,
+            false
+        );
+        dataBlock.setRead(true);
+        dataBlock.setWrite(true);
     }
 
     private String hex(byte[] bytes, int length) {
@@ -156,15 +292,27 @@ public class RunUsoundAppFormatConfigProbe extends GhidraScript {
 
     @Override
     public void run() throws Exception {
-        require(getScriptArgs().length == 2,
-            "usage: RunUsoundAppFormatConfigProbe.java USOUND.AP config.bin");
+        require(getScriptArgs().length == 2 || getScriptArgs().length == 3,
+            "usage: RunUsoundAppFormatConfigProbe.java USOUND.AP config.bin [USOUND.DRV]");
         byte[] ap = Files.readAllBytes(Path.of(getScriptArgs()[0]));
         configBin = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         require(EXPECTED_AP_SHA256.equals(sha256(ap)), "usound.ap SHA-256 mismatch");
         require(EXPECTED_CONFIG_SHA256.equals(sha256(configBin)), "config.bin SHA-256 mismatch");
+
+        executeDriverSetter = getScriptArgs().length == 3;
+        byte[] driver = null;
+        if (executeDriverSetter) {
+            driver = Files.readAllBytes(Path.of(getScriptArgs()[2]));
+            require(EXPECTED_DRIVER_SHA256.equals(sha256(driver)),
+                "usound.drv SHA-256 mismatch");
+        }
+
         require(currentProgram.getMemory().getBlock(address(ENTRY)) != null,
             "USOUND AP function was not loaded at the expected address");
         addRam(currentProgram.getMemory());
+        if (executeDriverSetter) {
+            mapDriver(currentProgram.getMemory(), driver);
+        }
 
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         try {
@@ -229,6 +377,27 @@ public class RunUsoundAppFormatConfigProbe extends GhidraScript {
                 "unexpected number of module-5 op-3 calls: " + setterCalls);
             require(setterCalls.get(5).equals("index=5 len=1 value=00"),
                 "config item 0x115 default did not reach format index 5: " + setterCalls.get(5));
+            if (executeDriverSetter) {
+                require(driverSetterCalls == CONFIG_ITEMS.length,
+                    "not every module-5 setter call reached the real driver handler");
+                require(syntheticCopyCalls == CONFIG_ITEMS.length,
+                    "unexpected number of synthetic driver copy calls: " + syntheticCopyCalls);
+                require(register(emulator, "pc") == STOP,
+                    "unexpected program counter after driver setters returned");
+                int formatFlag = emulator.readMemory(address(FORMAT_FLAG), 1)[0] & 0xff;
+                require(formatFlag == 0,
+                    String.format("driver format flag is 0x%02x, expected config default 0", formatFlag));
+                println(String.format(
+                    "USOUND APP TO DRIVER FORMAT P-CODE PASS driver-sha256=%s "
+                        + "module5-op3=%d driver-setter=%d format-flag@%08x=%02x "
+                        + "synthetic=module5-dispatch,memcpy",
+                    EXPECTED_DRIVER_SHA256,
+                    setterCalls.size(),
+                    driverSetterCalls,
+                    FORMAT_FLAG,
+                    formatFlag
+                ));
+            }
 
             for (int index = 0; index < getterCalls.size(); index++) {
                 println("USOUND APP FORMAT CONFIG GET " + getterCalls.get(index));
