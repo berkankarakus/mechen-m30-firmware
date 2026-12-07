@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from dac_volume import DacCall, usound_volume_calls
+from dac_volume import DacCall, I2cWrite, dac_op1_writes, usound_volume_calls
 
 
 OBSERVED_CONTROL_REQUESTS = frozenset((0x21, 0x22))
@@ -237,6 +237,32 @@ class UsbAudioControlState:
         raw_volume = int.from_bytes(payload, "little")
 
         return usound_volume_calls(raw_volume, changed=changed, mode=mode)
+
+    def get_usound_volume_i2c_writes(
+        self,
+        *,
+        changed: bool,
+        mode: int,
+    ) -> tuple[I2cWrite, ...]:
+        """Return modeled I2C helper arguments for the recovered USB volume path.
+
+        This composes the USOUND-to-DAC call with drv_dac operation 1. The
+        result describes firmware helper arguments; it does not simulate I2C
+        bus effects or codec behavior.
+        """
+
+        dac_calls = self.get_usound_volume_dac_calls(changed=changed, mode=mode)
+        writes: tuple[I2cWrite, ...] = ()
+
+        for dac_call in dac_calls:
+            if dac_call.operation != 1:
+                raise NotImplementedError(
+                    f"DAC operation {dac_call.operation} is not modeled for USB volume"
+                )
+
+            writes += dac_op1_writes(dac_call.argument)
+
+        return writes
 
 
 def patch_usound_descriptors(

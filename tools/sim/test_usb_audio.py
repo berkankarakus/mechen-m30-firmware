@@ -1,7 +1,7 @@
 import unittest
 
 from usb_audio import UsbAudioContract, UsbAudioControlState, patch_usound_descriptors
-from dac_volume import DacCall
+from dac_volume import DacCall, I2cWrite
 
 
 def make_device_descriptor() -> bytes:
@@ -197,6 +197,28 @@ class UsbAudioContractTests(unittest.TestCase):
 
         self.assertEqual(
             state.get_usound_volume_dac_calls(changed=False, mode=1),
+            (),
+        )
+
+    def test_set_cur_volume_composes_to_observed_dac_i2c_arguments(self) -> None:
+        state = UsbAudioControlState(contract=self.contract)
+        state.set_current_control(
+            0x09,
+            0x0200,
+            bytes.fromhex("c8 f1"),
+        )
+
+        self.assertEqual(
+            state.get_usound_volume_i2c_writes(changed=True, mode=1),
+            (
+                I2cWrite(0x34, 0x58, 0xEA, 0xBD, 2),
+                I2cWrite(0xC0, 2, 0x47, 0, 1),
+                I2cWrite(0x34, 0x56, 0xFC, 0x90, 2),
+            ),
+        )
+
+        self.assertEqual(
+            state.get_usound_volume_i2c_writes(changed=False, mode=1),
             (),
         )
 
