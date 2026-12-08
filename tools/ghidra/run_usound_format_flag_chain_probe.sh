@@ -44,7 +44,13 @@ for marker in \
   'FLAG flag1 2 setup+descriptor: interfaces=1 subframe=3 resolution=24 max-packet=800 endpoint-attributes=0x09 class-endpoint-attributes=0x01 short-packets=allowed' \
   'FLAG flag1 2b GET_CUR: returned-rate=96000 descriptor-rate=96000' \
   'FLAG flag1 5 DMA: packet-number=19 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
-  'USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=2 short-packets=descriptor-verified memcpy-memset-kernel-returns-fifo-mmio=synthetic'; do
+  'FLAG flag1-264 5b packet-tail: requested=264 fifo-bytes=264 source-tail=050607 expanded-tail=00050607 stage-clear=synthetic' \
+  'FLAG flag1-264 5 DMA: packet-number=21 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
+  'FLAG flag1-270 5b packet-tail: requested=270 fifo-bytes=268 source-tail=0b0000 expanded-tail=000b0000 stage-clear=synthetic' \
+  'FLAG flag1-270 5 DMA: packet-number=20 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
+  'FLAG flag1-576 5b packet-tail: requested=576 fifo-bytes=576 source-tail=3d3e3f expanded-tail=003d3e3f stage-clear=synthetic' \
+  'FLAG flag1-576 5 DMA: packet-number=10 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
+  'USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=5 aligned-and-unaligned-24bit-packets=probed memcpy-memset-kernel-returns-fifo-mmio=synthetic'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
     cat "$WORK/run.log" >&2
@@ -52,5 +58,5 @@ for marker in \
   fi
 done
 
-grep -E 'FLAG flag[01] (1 writer|2 setup|2b GET_CUR|3 SET_CONFIGURATION|4 SET_INTERFACE|5 DMA:)' "$WORK/run.log"
-echo "USOUND FORMAT FLAG CHAIN PASS cases=2 real-mips16=1 synthetic-copy-fifo-mmio=1"
+grep -E 'FLAG flag[01] (1 writer|2 setup|2b GET_CUR|3 SET_CONFIGURATION|4 SET_INTERFACE|5 DMA:)|FLAG flag1-(264|270|576) (5b packet-tail|5 DMA:)|FLAG flag1-(264|270|576).*trap' "$WORK/run.log"
+echo "USOUND FORMAT FLAG CHAIN PASS cases=5 real-mips16=1 synthetic-copy-fifo-mmio=1"

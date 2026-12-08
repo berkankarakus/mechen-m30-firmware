@@ -44,6 +44,14 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
     Address a(long v) { return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(v); }
     long reg(EmulatorHelper e, String n) throws Exception { return e.readRegister(n).longValue() & 0xffffffffL; }
     void need(boolean c, String m) throws Exception { if (!c) throw new Exception(m); }
+    String bytesHex(byte[] values) {
+        StringBuilder result = new StringBuilder();
+        for (byte value : values) {
+            result.append(String.format("%02x", value & 0xff));
+        }
+
+        return result.toString();
+    }
     void block(String n, long addr, int size, byte[] init) throws Exception {
         byte[] b = init != null ? init : new byte[size];
         var blk = mem.createInitializedBlock(n, a(addr), new ByteArrayInputStream(b), size, monitor, false);
@@ -208,21 +216,95 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
                 r32(e, 0x9fc33de8L), r32(e, 0x9fc33df0L), rb(e, 0x9fc33e13L)));
 
             // 5. packets through producer until DMA start
+            boolean test24BitPacketTail = v == 1
+                && (pktLen == 264 || pktLen == 270 || pktLen == 576);
             int dmaAt = -1; boolean sawCopy16 = false, sawCopy24 = false;
             for (int p = 0; p < maxPackets && dmaAt < 0; p++) {
                 w(e, 0xc0080191L, 2); w(e, 0xc008000bL, 2); w(e, 0xc008018cL, 0x40);
                 w(e, 0xc0080008L, pktLen & 0xff, (pktLen >> 8) & 0xff);
+                long fifoPositionBeforePacket = streamPos;
+                if (p == 0 && test24BitPacketTail) {
+                    int sampleInputOffset = pktLen - 3;
+                    int sampleOutputOffset = pktLen * 4 / 3 - 4;
+                    w(e, STAGE + 0x800, 0xa5);
+                    w(e, STAGE + sampleInputOffset, 0xaa, 0xbb, 0xcc);
+                    w(e, RING + sampleOutputOffset, 0xde, 0xad, 0xbe, 0xef);
+                }
                 exec(e, 0xbfc31114L, 0, 0, 0, 0);
+                if (p == 0 && test24BitPacketTail) {
+                    long fifoBytesRead = streamPos - fifoPositionBeforePacket;
+                    int expectedFifoBytes = pktLen / 4 * 4;
+                    int finalSampleInputOffset = pktLen - 3;
+                    int finalSampleOutputOffset = pktLen * 4 / 3 - 4;
+                    byte[] finalInputBytes = e.readMemory(
+                        a(STAGE + finalSampleInputOffset),
+                        pktLen - finalSampleInputOffset
+                    );
+                    byte[] finalExpandedSample = e.readMemory(
+                        a(RING + finalSampleOutputOffset),
+                        4
+                    );
+                    boolean stageWasCleared = traps.stream().anyMatch(trap ->
+                        trap.contains("module=0x10 a0=0x9fc34000 a1=0x00000000 "
+                            + "a2=0x00001000 a3=0x00000001 [synthetic memset]"));
+
+                    need(fifoBytesRead == expectedFifoBytes,
+                        label + ": expected " + expectedFifoBytes
+                            + " synthetic FIFO bytes, got " + fifoBytesRead);
+                    need(stageWasCleared,
+                        label + ": producer did not clear the staging buffer before FIFO input");
+                    need(rb(e, STAGE + 0x800) == 0,
+                        label + ": staging-buffer clear did not overwrite its canary");
+                    if (pktLen == 264 || pktLen == 576) {
+                        int expectedByte0 = pktLen == 264 ? 5 : 0x3d;
+                        int expectedByte1 = pktLen == 264 ? 6 : 0x3e;
+                        int expectedByte2 = pktLen == 264 ? 7 : 0x3f;
+                        need(finalInputBytes.length == 3
+                                && (finalInputBytes[0] & 0xff) == expectedByte0
+                                && (finalInputBytes[1] & 0xff) == expectedByte1
+                                && (finalInputBytes[2] & 0xff) == expectedByte2,
+                            label + ": aligned packet's last source sample was not fully read");
+                        need((finalExpandedSample[0] & 0xff) == 0
+                                && (finalExpandedSample[1] & 0xff) == expectedByte0
+                                && (finalExpandedSample[2] & 0xff) == expectedByte1
+                                && (finalExpandedSample[3] & 0xff) == expectedByte2,
+                            label + ": aligned packet's expanded final sample changed");
+                    }
+                    else {
+                        need(finalInputBytes.length == 3
+                                && (finalInputBytes[0] & 0xff) == 11
+                                && (finalInputBytes[1] & 0xff) == 0
+                                && (finalInputBytes[2] & 0xff) == 0,
+                            label + ": unread packet tail was not zeroed before FIFO conversion");
+                        need((finalExpandedSample[0] & 0xff) == 0
+                                && (finalExpandedSample[1] & 0xff) == 11
+                                && (finalExpandedSample[2] & 0xff) == 0
+                                && (finalExpandedSample[3] & 0xff) == 0,
+                            label + ": expanded final sample did not contain two cleared bytes");
+                    }
+                    report(label, String.format(
+                        "5b packet-tail: requested=%d fifo-bytes=%d source-tail=%s expanded-tail=%02x%02x%02x%02x stage-clear=synthetic",
+                        pktLen,
+                        fifoBytesRead,
+                        bytesHex(finalInputBytes),
+                        finalExpandedSample[0] & 0xff,
+                        finalExpandedSample[1] & 0xff,
+                        finalExpandedSample[2] & 0xff,
+                        finalExpandedSample[3] & 0xff
+                    ));
+                }
                 for (String s : path) { if (s.startsWith("copy16")) sawCopy16 = true; if (s.startsWith("copy24")) sawCopy24 = true; if (s.startsWith("dma_start")) dmaAt = p; }
                 if (p == 0) report(label, "5 first packet via event callback FUN_bfc31114");
             }
             long control = r32(e, 0xc00c0040L) & 0xffff;
             long address = r32(e, 0xc00c0044L);
             long size = r32(e, 0xc00c0054L) & 0xffff;
-            int expectedPacketNumber = v == 0 ? 74 : 19;
             boolean expected16 = v == 0;
             long expectedControl = v == 0 ? 0x4b03 : 0x8b03;
             long expectedSize = v == 0 ? 0x3720 : 0x1b90;
+            long convertedBytesPerPacket = expected16 ? pktLen : pktLen * 4L / 3L;
+            int expectedPacketNumber = (int)((expectedSize + convertedBytesPerPacket - 1)
+                / convertedBytesPerPacket);
             need(dmaAt + 1 == expectedPacketNumber,
                 label + ": DMA started at an unexpected packet number " + (dmaAt + 1));
             need(sawCopy16 == expected16 && sawCopy24 == !expected16,
@@ -259,7 +341,14 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
         chain("flag0", 0, 192, 200);
         streamPos = 0;
         chain("flag1", 1, 288, 200);
+        streamPos = 0;
+        chain("flag1-264", 1, 264, 200);
+        streamPos = 0;
+        chain("flag1-270", 1, 270, 200);
+        streamPos = 0;
+        chain("flag1-576", 1, 576, 200);
         println("USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=2 short-packets=descriptor-verified memcpy-memset-kernel-returns-fifo-mmio=synthetic");
+            + " cases=5 aligned-and-unaligned-24bit-packets=probed "
+            + "memcpy-memset-kernel-returns-fifo-mmio=synthetic");
     }
 }

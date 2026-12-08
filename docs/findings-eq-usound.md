@@ -908,6 +908,26 @@ Evidence boundary: the event-decoder helper's success/result (`0x2604`), **music
   mode-specific control/size values,
   ring address, and common control bits. This proves guest-side register writes,
   not DMA transfers or audible output.
+- A hash-locked Ghidra p-code probe now compares packed stereo 24-bit packet
+  lengths 264 and 270. At 44.1 kHz, both are plausible 1 ms packet sizes
+  (44 or 45 six-byte frames); this protocol calculation does not prove the
+  M30 endpoint actually receives either length. These two lengths are injected
+  into a probe setup whose descriptor reports 96 kHz, so they are producer
+  stress cases, not a valid 44.1 kHz device-profile trace. Under the probe's synthetic
+  FIFO stream, the real MIPS16 producer requests `len >> 2` words: it reads all
+  264 bytes from a 264-byte packet, but only 268 of 270 bytes from a 270-byte
+  packet. The producer first clears the 0x1000-byte staging buffer through a
+  synthetic module-0x10 fill. The real converter then expands the declared
+  270-byte length, so the final sample is `[00, 0b, 00, 00]` in this probe:
+  its last two source bytes are zero-filled rather than read. The aligned
+  control ends in `[00, 05, 06, 07]`. This demonstrates a packet-tail truncation
+  condition in the modeled path, not audible corruption or physical USB/FIFO
+  behavior. A separate 576-byte case, consistent with one millisecond of
+  packed stereo 24-bit audio at the selected 96 kHz profile, reads all bytes
+  and preserves the final sample `[00, 3d, 3e, 3f]`. Reproduce with
+  `bash tools/ghidra/run_usound_format_flag_chain_probe.sh
+  analysis/community/fw/usound.drv`; the probe verifies the driver SHA-256 and
+  labels FIFO, fill, MMIO, and kernel returns as synthetic.
 - `tools/emu/run_qemu_usound_chain_probe.sh` composes the two real driver
   control paths in one guest, but it deliberately relocates the distinct
   firmware ring literals (`0x9fc24000`, capacity `0x6e40`; `0x9fc34000`,
