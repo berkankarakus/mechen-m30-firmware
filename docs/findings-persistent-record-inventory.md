@@ -87,10 +87,12 @@ Same inputs and method as above (decompile of the hash-pinned APs).
   `0x13`.
   `music.ap` `FUN_40254f2c` reads only `2` bytes and treats `0` as an error
   (`0x8025`). `playlist.ap` `FUN_40054c54` reads `0x200` bytes, overwrites the
-  first 16-bit word, and writes `0x200` bytes back. INFERENCE: one record whose
-  first word is a shared status/count and whose total size is `0x200`; callers
-  access a prefix. UNKNOWN whether the record service writes a prefix in place
-  or replaces the record, and what words 1..6 mean.
+  first 16-bit word, and writes `0x200` bytes back. Later caller analysis
+  found that this first word is assigned during the per-drive library scan;
+  `music.ap` treats zero as an error and `setting.ap` clears most of its
+  seven-word view. INFERENCE: the first word is a library-scan result. UNKNOWN
+  why the playlist path uses `0x200` bytes, what words 1..6 mean, and how the
+  record service handles differing read/write lengths.
 * **`0xa0000` and `0xb0000` are different records, not copies (VERIFIED,
   decompile).** `0xa0000` carries magic `0x55b4` in `mengine.ap`; `music.ap`
   `FUN_40054d20` reads its byte at buffer offset `0x30` and turns value `0x10`
@@ -122,8 +124,9 @@ Same inputs and method as above.
   first word, and writes the record back. This is the same `0x861c` handoff
   that the existing `0xb0 → 0x861c → {0x201, app 10, param}` probe covers.
 * **INFERENCE:** `0x70000` is a persisted resume or launch-state block shared
-  by `browser.ap` and `music.ap`, not a settings record. Byte `+4` is a state
-  code (`0x10`, `7`, `0xd`, `0x11` appear). UNKNOWN: field layout beyond `+4`,
+  by `browser.ap` and `music.ap`, not a settings record. Record byte `+4` is a
+  state code (`0x10`, `7`, `0xd`, `0x11` appear); it is distinct from the
+  one-byte app launch parameter. UNKNOWN: field layout beyond `+4`,
   `+0xa4` and the magic; what the first word counts; whether it stores a file
   path or an index.
 
@@ -216,9 +219,13 @@ SDK hint, not identity).
   operation names `GET_TIME` (`0x24`) and `SET_ALARM_TIME` (`0x27`) are PD196
   enum hints; the M30 call numbers and arguments are observed, but the enum
   labels are not independently verified for M30.
-* **VERIFIED (decompile):** no literal-id call writes `0xc0000` (op `0x13`);
-  `config.ap` `FUN_40054ccc` only reads it. This is a lower bound (computed ids
-  are not covered); the record may be unused in this firmware.
+* **VERIFIED (decompile, scoped):** the literal-id scan found no direct
+  operation-`0x13` write to `0xc0000`; `config.ap` `FUN_40054ccc` reads it.
+  Separate `setting.ap` code copies the id-`0` setting byte `+0x1f` into the
+  `0xc0000` view at `+0x17`, and config copies that field at boot. The actual
+  persistence call for this value was not identified, so the earlier statement
+  that the record may be unused is withdrawn. Computed ids remain outside the
+  literal-id scan.
 * **VERIFIED (hash-pinned `config.bin`, SHA-256
   `900f814711f50446802ee36bcc2d1560df55b9d2fb4e2d964bb35004517b6d19`, read with
   `tools/sim/config_bin.py`):** the items `usound.ap` pushes through operation 3
@@ -228,10 +235,11 @@ SDK hint, not identity).
   (first byte `0`, so the stock image selects the 16-bit flag). The first four
   match the descriptor's VID/PID/manufacturer/product string roles
   (INFERENCE from the values and lengths `6/6/8/16`).
-* **INFERENCE:** state byte `+4` may hold the one-byte launch parameter passed
-  through message `0x201`; sender values and unresolved receiver-side storage
-  are detailed below. The earlier manager-app-index coincidence is not evidence
-  for this field's meaning.
+* **Correction:** the record/RAM-block `+4` byte is not the app launch
+  parameter. The manager passes the `0x201` parameter to the app entry point;
+  `music.ap` stores it at `0x9fc15436`, and `browser.ap` at `0x9fc154dc`.
+  Their separate `+4` state fields are written by app-specific code. Their
+  meanings are described above and remain only partly known.
 
 ## Follow-up: kernel op `9` with argument `1` (static, 2026-12-08)
 
@@ -251,30 +259,29 @@ Same inputs and method as above (decompiles of the hash-pinned community APs).
   available (`-1` = not). The SDK name at table index `9` (`DRV_UNINSTALL`) does
   not match this use, so the table order and the SDK names are only a partial
   guide. State byte `0x10` then means "drive 1 is the current media" and `7` is
-  the fallback when it is missing. This replaces the weaker manager-index
-  coincidence reading of `+4` above. The likely source of `0xd` and `0x11` is
-  the launch-parameter path described below; the store into each app's `+4`
-  byte was not traced.
+  the fallback when it is missing. These are app-private state values, not
+  launch parameters. The launch-parameter path is described below.
 
-## Follow-up: values of the state byte `+4` (static, 2026-12-08)
+## Follow-up: music launch-parameter branches (static, 2026-12-08)
 
 Same inputs and method as above.
 
-* **VERIFIED (decompile):** `music.ap` `FUN_40054d88` reads the state byte of its
-  RAM block and branches: values `7`, `0xd` and `9` restore the saved `0x70000`
+* **VERIFIED (decompile):** `music.ap` stores the AP entry argument in byte
+  `0x9fc15436`; `FUN_40054d88` reads that launch-parameter byte and branches:
+  values `7`, `0xd` and `9` restore the saved `0x70000`
   copy (for `0xd` it first clears four bytes and sets the byte to `0x10`);
   values `0x11` and `0x10` with no usable record call `FUN_40054d20`
   (the `0xa0000` path). Direct stores of `0x10` and `7` to the block exist in
   `browser.ap` and `music.ap`.
 * **VERIFIED (grep of all 11 decompiles):** no AP directly stores the constants
-  `0xd` or `0x11` into a `+4` state byte. A later scan identified matching
-  `0x201` launch parameters in `playlist.ap`, `mainmenu.ap` and `music.ap`; the
-  receiver-side copy into the app's `+4` remains untraced.
-* **INFERENCE:** `0x10` and `0x11` mark "media present but no saved position",
-  `7`, `9` and `0xd` mark "saved position to restore". The meaning of each
-  value beyond the code paths above is UNKNOWN.
+  `0xd` or `0x11` into a `+4` state byte. These values occur as `0x201` launch
+  parameters; the parameter is stored separately (`music` at `0x9fc15436`).
+* **INFERENCE:** in the music launch-parameter path, `0x10` and `0x11` select
+  the `0xa0000` fallback when no resume record is usable, while `7`, `9` and
+  `0xd` select resume-record handling. These meanings apply to the launch
+  parameter, not the separate `+4` fields; all further semantics are UNKNOWN.
 
-## Follow-up: where the `+4` state values come from (static, 2026-12-08)
+## Follow-up: launch parameters and the separate `+4` state fields (static, 2026-12-08)
 
 Same inputs and method as above, plus the decompile of `manager.ap`
 (SHA-256 `d94d2406d5e88efee1ffacff2d399ce7d865410ac7458efdb9f185eae359af7a`).
@@ -290,14 +297,12 @@ Same inputs and method as above, plus the decompile of `manager.ap`
   `mainmenu.ap` `{0 or 3, 0x10}`, `{0 or 3, 0x11}`, `{1, 8}`; `playlist.ap`
   `{9 or 0, 0xd}`; `setting.ap` `{9, 0xc}`; `config.ap` `{…, 1}`, `{…, 0xe}`,
   `{…, 0x12}`; `udisk.ap` and `usound.ap` return `0x861c` with `0x800f`.
-* **INFERENCE:** the state byte `+4` in the app's RAM block holds this launch
-  parameter. That resolves the missing writers of `0xd` and `0x11` (previous
-  section): `0xd` comes from `playlist.ap` (app `9` or `0`), `0x11` from
-  `mainmenu.ap` and `music.ap`, `0x10` from `browser.ap`, `mainmenu.ap` and
-  `music.ap`. The store of the received parameter into `+4` inside each app
-  was not traced. App id `3` is `radio` in the verified manager name table and
-  is absent from the community set; why senders target that missing app is
-  UNKNOWN.
+* **Correction:** the app's `+4` state field does not receive the launch
+  parameter. The entry-point trace below follows the parameter into separate
+  per-app RAM bytes. Thus `0xd`, `0x11` and related values are known as launch
+  arguments, while the meanings of the record/RAM `+4` fields remain separate.
+  App id `3` is `radio` in the verified manager name table and is absent from
+  the community set; why senders target that missing app is UNKNOWN.
 
 ## Follow-up: launch parameter, app `3`, and the alarm check (static, 2026-12-08)
 
@@ -349,11 +354,92 @@ with `LoadAP.java`).
 * **VERIFIED (decompile and pool values):** `music` `FUN_400552a0` stores its
   argument to byte `0x9fc15436` and then calls `FUN_40054d88`, whose branch on
   `7`, `0xd`, `9`, `0x10`, `0x11` tests that same byte (pool `0x40054f54` =
-  `0x9fc15436`). `browser` `FUN_40055174` and `setting` `FUN_40055200` also
-  store their argument to a RAM byte at entry.
+  `0x9fc15436`). `browser` `FUN_40055174` stores the argument at
+  `0x9fc154dc`. `setting` `FUN_40055200` also stores its argument to a RAM byte
+  at entry; that byte's address is not recorded here.
 * **Correction:** the launch parameter lives in its own byte (`music`:
   `0x9fc15436`). The `+4` byte of the RAM blocks `0x9fc15584` and `0x9fc15628`
   is set by separate code (`0x10`, `7`) and is not the launch parameter
   itself; the earlier statement that `+4` holds the launch parameter is
   withdrawn. The values `7`, `0xd`, `9`, `0x10`, `0x11` tested by `music` are
   launch-parameter values.
+
+## Follow-up: browser launch values, `0x8010`/`0x800f`, `0x1f` setting (static, 2026-12-08)
+
+Same inputs and method as above.
+
+* **VERIFIED (decompile and pool values):** `browser.ap` `FUN_40055174` stores
+  its launch parameter to byte `0x9fc154dc`. `FUN_40054c40` tests it: values
+  `1`, `9` and `10` force state `0x10` and skip the op-`9(1)` drive check; any
+  other value (for example `8` from `mainmenu`, `2` from `music`) runs the drive
+  check and sets `0x10` only if drive 1 is missing. INFERENCE: `9` and `10`
+  are origin app ids (`mainmenu`, `playlist`). `{9, 0xc}` into `mainmenu` was not
+  traced.
+* **VERIFIED (decompile):** `0x8010` and `0x800f` are constant returns of tiny
+  handlers (`browser` `FUN_40094dd8`/`FUN_40094df8`, `music` `FUN_402d4e34`/
+  `FUN_402d4e44`) and default statuses in `udisk`/`usound` (`0x800f` when the
+  `0x2f0000` flag path is not taken). They are not USB events. The earlier
+  hypothesis that `0x800f`/`0x8010` mean USB attached/removed is not supported.
+  In `browser.ap`, status `0x8010` becomes message `{0 or 3, 0x10}` depending on
+  a RAM byte returned by `FUN_40054d90`; that byte's meaning is UNKNOWN.
+* **VERIFIED (decompile):** `setting.ap` has three setters that write `0`, `1`
+  or `2` to byte `+0x1f` of the id-`0` settings block and copy it to byte
+  `+0x17` of record `0xc0000`; `config.ap` `FUN_40054ccc` copies it at boot and
+  a getter reads `1`/`2`. INFERENCE: a three-way user setting mirrored in
+  `0xc0000`. Which menu item it is remains UNKNOWN.
+
+## Follow-up: `0xd0000` first word and the `mainmenu` parameter (static, 2026-12-08)
+
+Same inputs and method as above.
+
+* **VERIFIED (decompile):** `playlist.ap` `FUN_40054c54` ends by reading the full
+  `0x200`-byte `0xd0000` record, copying a 16-bit value into its first word and
+  writing the `0x200` bytes back. The value is a RAM word (`uStack_12`) assigned
+  inside the per-drive scan loop when the drive index is `0`. `music.ap`
+  `FUN_40254f2c` reads only the first word and reports `0x8025` when it is `0`.
+  `setting.ap` `FUN_40254cd8` sets words `0`, `1`, `2`, `4`, `5`, `6` of its
+  seven-word view to `0` and keeps word `3`.
+* **INFERENCE:** the first word of `0xd0000` is a result of the library scan
+  (a nonzero value once drive 0 has been indexed). `music` treats `0` as "no
+  usable library", and `setting` clears it (a reset of the library data
+  except word 3). The `0x200`-byte size and the meaning of words `1..6` stay
+  UNKNOWN.
+* **VERIFIED (decompile):** the `mainmenu.ap` main function `FUN_40015050` is
+  declared without parameters and its body does not read one, although the
+  task wrapper passes `(param_1, 0)`. So the launch parameters sent to
+  `mainmenu` (`{9, 2}` from several APs, `{9, 0xc}` from `setting`) have no
+  visible effect in that main function (INFERENCE: a callee could read the
+  register directly; none was seen).
+
+## Follow-up: `0x9fc1a1c8` byte and the `0xc0000` setting (static, 2026-12-08)
+
+Same inputs and method as above, plus existing notes in
+`findings-kernel-op-table.md` (music-app state byte section).
+
+* **VERIFIED (pool values):** `browser.ap` `FUN_40054d90`, the source of the
+  byte that chooses app `0` or app `3` for status `0x8010`, returns byte
+  `0x9fc1a1c8` (pool `0x40054da4`). `browser`'s own flag `0x9fc154dd` is
+  separate.
+* **VERIFIED (existing note):** the shared library function `FUN_48414600` writes
+  that byte as `1` when its first argument is `0x0d`, `2` when it is `0x0e` and
+  `0` otherwise. `manager.ap`'s name table gives `mengine` = `13` and `fmengine`
+  = `14`.
+* **INFERENCE:** byte `0x9fc1a1c8` records which engine app is active (`1` music
+  engine, `2` FM engine, `0` none). `browser` then sends `{0, 0x10}` (music)
+  when it is `1` and `{3, 0x10}` (radio app) otherwise. The earlier unexplained
+  app `3` target is consistent with "launch radio when the FM engine is
+  active". Neither `radio.ap` nor `fmengine.ap` is in this firmware image, so
+  that branch cannot complete here.
+* **VERIFIED (decompile):** the `setting.ap` getter `FUN_402d4cf0` for the
+  three-way setting (`0xc0000` `+0x17`) returns the string ids `0x5a`, `0x5b`,
+  `0x5c` for values `0`, `1`, `2`. Resolving those ids to text needs the
+  `setting` string resource and was not done (UNKNOWN: which menu item it is).
+
+Hint-only addition (2026-12-08): the public PD196 SDK header
+`case/resource/setting/setting_res.h` (local checkout
+`/Users/berkan/Projects/m30-inputs/ref/PD196`, not authoritative) defines
+`0x5a` as `S_NO_ALBUM`, `0x5b` as `S_NO_ARTIST` and `0x5c` as `S_NO_GENRE`. If
+the M30 `setting` string ids follow it, the three-way setting at `0xc0000` +
+`0x17` would be the text of three album/artist/genre related values. This is
+not verified against `setting.sty` (its UTF-16 strings are in language blocks
+without an id table decoded in this repo), so the menu item stays UNKNOWN.
