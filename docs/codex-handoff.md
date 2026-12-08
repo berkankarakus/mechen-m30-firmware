@@ -575,10 +575,13 @@ Kanıt dosyası [`findings-dsp-members.md`](findings-dsp-members.md). Aşağıda
 hash-pinned `analysis/community/fw` üzerinde yeniden doğrulandı; DSP komut
 kümesi (ISA) ve kod akışı hâlâ **UNKNOWN**, bu notlar onu çözmez.
 
-* **VERIFIED:** `aewav.dsp` dosya ofsetleri `0x568` ve `0x588`'de aynı 16 girişli
-  dizi var (32-bit little-endian int): `-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8`.
-  Bu, standart IMA ADPCM index-adjust tablosudur; 89 değerlik step-size tablosuyla
-  birlikte `aewav.dsp`'nin IMA ADPCM ile ilişkili veri taşıdığını destekler.
+* **VERIFIED:** `aewav.dsp` dosya ofseti `0x568`'de 8 girişli
+  `-1,-1,-1,-1,2,4,6,8` dizisi iki kez art arda bulunuyor; `0x588` ikinci
+  kopyanın başlangıcı ve data bölümünün sonuna kadar aynı 8 girişli tabloyu
+  içeriyor. Her iki başlangıçta da ilk 8 signed 32-bit little-endian değer
+  standart IMA ADPCM index-adjust tablosuyla eşleşiyor. 89 değerlik step-size
+  dizisiyle birlikte bu, yalnızca IMA ADPCM ilişkili tablo verisini destekler;
+  kodlayıcı/çözücü kod akışı çözülmedi.
   Yalnızca veri tablosu düzeyindedir; kodlayıcı/çözücü kod akışı çözülmedi.
 * **VERIFIED (bayt özdeşliği):** `adppdrc.dsp` (segment dosya ofseti `0xf00`,
   boyut `0x3240`) ve `audiopp.dsp` (segment dosya ofseti `0x600`, boyut `0x2fd8`)
