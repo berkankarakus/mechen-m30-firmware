@@ -189,3 +189,44 @@ repository's existing `dump_bootrom.sh` remains dry-run by default.
   execution, and ROM read; the general utility can issue flash writes. Device
   execution still requires explicit authorization; this finding is not
   authorization to run it.
+
+## PD196 SDK ADFU entry paths (reference only, 2026-12-08)
+
+The checked-out PD196 SDK contains two source-level ways to call an ADFU
+launcher. These are SDK findings, not M30 behavior; the board and firmware are
+not established as equivalent.
+
+- `welcome.c::disp_starting` first samples `DPDMCTRL & 0x40` and
+  `SYSTEM_VOL & 0x80`. If neither is set, it checks the battery threshold. If
+  the USB-status bit is set, it polls `SYSTEM_CTL_RTCVDD & 0x80000000` up to
+  five times with 1 ms delays. A cleared bit skips the launcher; otherwise it
+  touches `WD_CTL` bit 0 and calls the supplied `adfu_launch` function pointer.
+  The source comment mentions pressing Play, but this function does not read a
+  key directly; the meaning and producer of the system-control bit remain
+  unresolved.
+- `udisk_enter2exit.c::udisk_exit_all` has a separate path for
+  `usbstatus == 0x51`: after UDisk teardown it adjusts clock/output/interrupt
+  state, writes `0x58` to `WD_CTL`, then calls the literal function pointer
+  `0xbfc004b9`.
+
+PD196's `GL5110_Design_Specification.h` defines `WD_CTL` as
+`RTC_BASE + 0x1c`, with `RTC_BASE = 0xc0120000`. This is an SDK address
+definition; it does not prove the M30 register semantics beyond the matching
+address already observed in M30 code.
+
+The M30 evidence differs: `udisk.ap::FUN_40014ecc` writes `0x4d` to
+`0xc012001c`, reads the pointer stored at `0xbfc002a0` into RAM, and calls that
+pointer. A byte scan of the available M30 members found no literal
+`0xbfc004b9` and no M30 write of `0x58`. This does not exclude a computed
+target, and the value at `0xbfc002a0` is still unavailable. Therefore the SDK
+does not identify the M30 pointer target or establish that this M30 path enters
+ADFU; it supplies a distinct candidate flow to compare if a ROM readback is
+ever available.
+
+Source identity for reproducibility: PD196 repository commit
+`b964feb76a7890a0ee32db188689da3254b724f9`; `welcome.c` SHA-256
+`fc949b1b80dd6183ca351c0f7fee8c8e76477370580c4bb6efb5cf11c62c2294`,
+[`welcome.c`](https://github.com/Suber/PD196_ATJ2127/blob/b964feb76a7890a0ee32db188689da3254b724f9/case/drv/welcome/welcome.c);
+`udisk_enter2exit.c` SHA-256
+`29e8890363a215c4e55f228eb66ec2a01b9321fcfcac5dabc71ea568d1a12db3`,
+[`udisk_enter2exit.c`](https://github.com/Suber/PD196_ATJ2127/blob/b964feb76a7890a0ee32db188689da3254b724f9/case/ap/ap_udisk/udisk_enter2exit.c).
