@@ -269,3 +269,26 @@ Same inputs and method as above.
   members are code-page tables). The mapping of each value to a named language
   is UNKNOWN: the order of the setter functions was not tied to the order of the
   strings.
+
+### Settings fields `+0x24`, `+0x25`, `+0x26` (static, 2026-12-08)
+
+Same inputs and method as above.
+
+* **VERIFIED (decompile):** `setting.ap` setters write `+0x25` with the values
+  0, 1, 2, 3 and 4, and `+0x26` with 0 and 16 (`0x10`). One `setting.ap`
+  function (`FUN_40154e68`) writes the constant 2 to `+0x24` when two state
+  bytes are both 1, and then calls `FUN_40154da4(2)`, which stores the value in
+  a `0x70`-byte request and sends it through a record call. The same function
+  returns `0x8010` in that case and `0x8014` otherwise.
+* **VERIFIED (decompile):** `music.ap` `FUN_40394ca0` writes its argument to
+  `+0x24` of the settings block and to a record at `+0xc`.
+* **VERIFIED (decompile):** `music.ap` `FUN_40094dd4` calls `FUN_40614f30` with
+  `byte(+0x26) | byte(+0x25)`. `FUN_40614db4` builds a request that also
+  contains `+0x26 | +0x25` and reports the errors `0x8025`, `0x801d` and
+  `0x8015`.
+* **INFERENCE:** `+0x25` (0..4) and `+0x26` (high nibble `0x10`) together form
+  one play-mode byte sent to the engine, with `+0x25` in the low nibble and
+  `+0x26` in the high nibble. `music.ap` `FUN_40154ddc` splits a value the same
+  way (`& 0xf` to `+0x25`, `& 0xf0` to `+0x26`).
+* **UNKNOWN:** which menu entries map to the values 0..4 and `0x10`, and what
+  `+0x24` selects.
