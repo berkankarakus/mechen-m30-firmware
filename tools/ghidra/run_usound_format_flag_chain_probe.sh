@@ -50,7 +50,10 @@ for marker in \
   'FLAG flag1-270 5 DMA: packet-number=20 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
   'FLAG flag1-576 5b packet-tail: requested=576 fifo-bytes=576 source-tail=3d3e3f expanded-tail=003d3e3f stage-clear=synthetic' \
   'FLAG flag1-576 5 DMA: packet-number=10 conversion=24-bit control=0x8b03 address=0x9fc24000 size=0x1b90' \
-  'USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=5 aligned-and-unaligned-24bit-packets=probed memcpy-memset-kernel-returns-fifo-mmio=synthetic'; do
+  'FLAG late-flag1 2c late writer after setup: format-flag=0x01 descriptor-subframe=2 descriptor-resolution=16 descriptor-max-packet=200' \
+  'FLAG late-flag1 3 SET_CONFIGURATION: ep regs 0xc00801e2=0x20 0xc00801e3=0x03 (max packet 0x320)' \
+  'FLAG late-flag1 late-write coherence: descriptor-max-packet=200 endpoint-max-packet=800 coherent=false' \
+  'USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc cases=6 aligned-and-unaligned-24bit-packets=probed late-flag-order=probed memcpy-memset-kernel-returns-fifo-mmio=synthetic'; do
   if ! grep -Fq "$marker" "$WORK/run.log"; then
     echo "missing Ghidra log marker: $marker" >&2
     cat "$WORK/run.log" >&2
@@ -58,5 +61,5 @@ for marker in \
   fi
 done
 
-grep -E 'FLAG flag[01] (1 writer|2 setup|2b GET_CUR|3 SET_CONFIGURATION|4 SET_INTERFACE|5 DMA:)|FLAG flag1-(264|270|576) (5b packet-tail|5 DMA:)|FLAG flag1-(264|270|576).*trap' "$WORK/run.log"
-echo "USOUND FORMAT FLAG CHAIN PASS cases=5 real-mips16=1 synthetic-copy-fifo-mmio=1"
+grep -E 'FLAG (flag[01]|late-flag1) (1 writer|2 setup|2b GET_CUR|2c late writer|3 SET_CONFIGURATION|late-write coherence|4 SET_INTERFACE|5 DMA:)|FLAG flag1-(264|270|576) (5b packet-tail|5 DMA:)|FLAG flag1-(264|270|576).*trap' "$WORK/run.log"
+echo "USOUND FORMAT FLAG CHAIN PASS cases=6 real-mips16=1 synthetic-copy-fifo-mmio=1"

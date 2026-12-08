@@ -140,21 +140,22 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
         for (String t : traps) println("FLAG " + label + "   trap " + t);
     }
 
-    void chain(String label, int v, int pktLen, int maxPackets) throws Exception {
+    void chain(String label, int v, int pktLen, int maxPackets, boolean writeFlagAfterSetup) throws Exception {
         EmulatorHelper e = fresh();
         try {
             // 1. writer: op-3 entry, index 5, one synthetic source byte
-            w(e, SRC, v); w(e, FLAG, 0xee);
+            int setupFlag = writeFlagAfterSetup ? 0 : v;
+            w(e, SRC, setupFlag); w(e, FLAG, 0xee);
             exec(e, 0xbfc31628L, 5, SRC, 1, 0);
-            need(rb(e, FLAG) == v, "flag not written");
+            need(rb(e, FLAG) == setupFlag, "flag not written before setup");
             report(label, String.format("1 writer: op3(index=5,src=0x%x,len=1) wrote 0x%08x=0x%02x", SRC, FLAG, rb(e, FLAG)));
 
             // 2. setup (calls descriptor builder at its end)
             exec(e, 0xbfc322e4L, DATA + 0x20, 0, 0, 0);
             long d = 0x9fc33c48L;
-            int expectedSubframe = v == 0 ? 2 : 3;
-            int expectedResolution = v == 0 ? 16 : 24;
-            int expectedPacket = v == 0 ? 200 : 800;
+            int expectedSubframe = setupFlag == 0 ? 2 : 3;
+            int expectedResolution = setupFlag == 0 ? 16 : 24;
+            int expectedPacket = setupFlag == 0 ? 200 : 800;
             need(rb(e, d + 0x36) == 1, label + ": unexpected audio interface count");
             need(rb(e, d + 0x58) == expectedSubframe,
                 label + ": unexpected audio subframe size");
@@ -184,7 +185,7 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
             long descriptorRate = rb(e, d + 0x5b)
                 | ((long)rb(e, d + 0x5c) << 8)
                 | ((long)rb(e, d + 0x5d) << 16);
-            long expectedRate = v == 0 ? 48_000 : 96_000;
+            long expectedRate = setupFlag == 0 ? 48_000 : 96_000;
             need(descriptorRate == expectedRate,
                 label + ": descriptor contains an unexpected sample rate " + descriptorRate);
             need(returnedRate == descriptorRate,
@@ -195,15 +196,36 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
                 descriptorRate
             ));
 
+            if (writeFlagAfterSetup) {
+                w(e, SRC, v);
+                exec(e, 0xbfc31628L, 5, SRC, 1, 0);
+                need(rb(e, FLAG) == v, label + ": late op-3 writer did not update format flag");
+                report(label, String.format(
+                    "2c late writer after setup: format-flag=0x%02x descriptor-subframe=%d descriptor-resolution=%d descriptor-max-packet=%d",
+                    rb(e, FLAG), rb(e, d + 0x58), rb(e, d + 0x59),
+                    rb(e, d + 0x65) | (rb(e, d + 0x66) << 8)
+                ));
+            }
+
             // 3. SET_CONFIGURATION (standard, device): type 0, bRequest 9
             w(e, 0xc0080180L, 0x00); w(e, 0xc0080181L, 0x09); w(e, 0xc0080182L, 1, 0); w(e, 0xc0080184L, 0, 0); w(e, 0xc0080186L, 0, 0);
             w(e, 0xc00801e2L, 0xee); w(e, 0xc00801e3L, 0xee);
             exec(e, 0xbfc303c4L, 0, 0, 0, 0);
             int endpointPacket = rb(e, 0xc00801e2L) | (rb(e, 0xc00801e3L) << 8);
-            need(endpointPacket == expectedPacket,
+            int expectedEndpointPacket = v == 0 ? 200 : 800;
+            need(endpointPacket == expectedEndpointPacket,
                 label + ": SET_CONFIGURATION wrote an unexpected packet size");
             report(label, String.format("3 SET_CONFIGURATION: ep regs 0xc00801e2=0x%02x 0xc00801e3=0x%02x (max packet 0x%x)",
                 rb(e, 0xc00801e2L), rb(e, 0xc00801e3L), endpointPacket));
+
+            if (writeFlagAfterSetup) {
+                report(label, String.format(
+                    "late-write coherence: descriptor-max-packet=%d endpoint-max-packet=%d coherent=%s",
+                    expectedPacket,
+                    endpointPacket,
+                    expectedPacket == endpointPacket
+                ));
+            }
 
             // 4. SET_INTERFACE: type 1, bRequest 0x0b, wValue 1, wIndex 1
             w(e, 0x9fc33de8L, 0x11, 0x11, 0, 0); w(e, 0x9fc33e13L, 1);
@@ -338,17 +360,19 @@ public class RunUsoundFormatFlagChainProbe extends GhidraScript {
         block("mmio5", 0xc0050000L, 0x1000, null);
         block("mmio8", 0xc0080000L, 0x5000, null);
         block("mmioc", 0xc00c0000L, 0x1000, null);
-        chain("flag0", 0, 192, 200);
+        chain("flag0", 0, 192, 200, false);
         streamPos = 0;
-        chain("flag1", 1, 288, 200);
+        chain("flag1", 1, 288, 200, false);
         streamPos = 0;
-        chain("flag1-264", 1, 264, 200);
+        chain("flag1-264", 1, 264, 200, false);
         streamPos = 0;
-        chain("flag1-270", 1, 270, 200);
+        chain("flag1-270", 1, 270, 200, false);
         streamPos = 0;
-        chain("flag1-576", 1, 576, 200);
+        chain("flag1-576", 1, 576, 200, false);
+        streamPos = 0;
+        chain("late-flag1", 1, 288, 200, true);
         println("USOUND FORMAT FLAG CHAIN PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=5 aligned-and-unaligned-24bit-packets=probed "
+            + " cases=6 aligned-and-unaligned-24bit-packets=probed late-flag-order=probed "
             + "memcpy-memset-kernel-returns-fifo-mmio=synthetic");
     }
 }
