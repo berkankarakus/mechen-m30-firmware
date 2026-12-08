@@ -386,7 +386,8 @@ Same inputs and method as above.
   or `2` to byte `+0x1f` of the id-`0` settings block and copy it to byte
   `+0x17` of record `0xc0000`; `config.ap` `FUN_40054ccc` copies it at boot and
   a getter reads `1`/`2`. INFERENCE: a three-way user setting mirrored in
-  `0xc0000`. Which menu item it is remains UNKNOWN.
+  `0xc0000`. It is the line-level menu item (resolved in
+  `findings-sty-string-table.md`).
 
 ## Follow-up: `0xd0000` first word and the `mainmenu` parameter (static, 2026-12-08)
 
@@ -432,14 +433,60 @@ Same inputs and method as above, plus existing notes in
   that branch cannot complete here.
 * **VERIFIED (decompile):** the `setting.ap` getter `FUN_402d4cf0` for the
   three-way setting (`0xc0000` `+0x17`) returns the string ids `0x5a`, `0x5b`,
-  `0x5c` for values `0`, `1`, `2`. Resolving those ids to text needs the
-  `setting` string resource and was not done (UNKNOWN: which menu item it is).
+  `0x5c` for values `0`, `1`, `2`. The ids resolve to line-level
+  options (see the resolved note below).
 
-Hint-only addition (2026-12-08): the public PD196 SDK header
-`case/resource/setting/setting_res.h` (local checkout
-`/Users/berkan/Projects/m30-inputs/ref/PD196`, not authoritative) defines
-`0x5a` as `S_NO_ALBUM`, `0x5b` as `S_NO_ARTIST` and `0x5c` as `S_NO_GENRE`. If
-the M30 `setting` string ids follow it, the three-way setting at `0xc0000` +
-`0x17` would be the text of three album/artist/genre related values. This is
-not verified against `setting.sty` (its UTF-16 strings are in language blocks
-without an id table decoded in this repo), so the menu item stays UNKNOWN.
+Resolved (2026-12-08): `setting.sty` ids `0x5a`, `0x5b`, `0x5c` are
+"Volume synchronization", "-6db" and "0db", so the `0xc0000` `+0x17` setting is
+the line-level menu item. The PD196 `S_NO_ALBUM/ARTIST/GENRE` hint does not apply
+to the M30 ids. See `findings-sty-string-table.md`.
+
+## Follow-up: factory restore and record seeding (static, 2026-12-08)
+
+* **VERIFIED (decompile):** The factory-restore handler `setting.ap`
+  `FUN_402550b4` rewrites only record `0` (see `findings-sty-string-table.md`).
+  No function in the corpus seeds `0xc0000` (it is only read, by `config.ap`
+  `FUN_40054ccc`) and the resume record `0x70000` is seeded by `browser.ap`
+  only when its magic is missing.
+* **INFERENCE:** A factory restore therefore leaves the line-level mirror in
+  `0xc0000` and the `0x70000` resume state untouched; after the restore the
+  settings block holds the config.bin default for `+0x1f` while `0xc0000`
+  `+0x17` keeps the old value until the next setter call. UNKNOWN whether
+  `config.ap` re-copies `+0x17` over `+0x1f` at the next boot (it copies `0xc0000`
+  `+0x17` at boot, so the old value would win). Not device-tested.
+
+## Follow-up: `0xd0000` seven-word record and the format functions (static, 2026-12-08)
+
+Same inputs and method as above (decompile of `setting.ap`).
+
+* **VERIFIED (decompile):** `setting.ap` `FUN_40254cd8` (drive index 0) and
+  `FUN_40254f50` (drive index 1) are the two format-and-rebuild routines: each
+  shows a dialog (`0x8000`, `4`, `0x802f`), sends message `0x204` with parameter
+  `0xd` if the engine flag byte is 1 (same step as in the factory-restore
+  handler), makes kernel calls with the drive index (ops `10`, `0x2c` or `0x10`,
+  `0xb`), reads record `0xd0000` with length `0xe` (op `0x12`, VM_READ), sets
+  words `0, 1, 2, 4, 5, 6` of the seven words to `0`, writes it back (op `0x13`),
+  and finally calls a rebuild helper with a request block that contains a mode
+  byte (`7` for drive 0, `0x10` for drive 1) and the play-mode byte
+  `+0x26 | +0x25`; the returned value is kept in a RAM word.
+* **VERIFIED:** `0xd0000` is a 14-byte (seven 16-bit words) record in the setting
+  and config paths; the `0x200` length is used only by `playlist.ap`
+  `FUN_40054c54`. Word `3` is kept by both format routines.
+* **INFERENCE:** The mode byte `7` / `0x10` equals the music launch-parameter
+  values `7` and `0x10` found earlier (`7` internal storage, `0x10` card), so the
+  rebuild helper starts the library scan with the same parameter that the
+  launch chain uses. Because only word `3` survives a format, it is state
+  that does not depend on the library content. Its meaning is UNKNOWN.
+* **VERIFIED (file bytes):** `config.sty`, `end.sty` and `logo.sty` contain no
+  UTF-16 text (only blank bitmap runs); they are image-only resources.
+* **VERIFIED (pool values):** `mainmenu.ap` `FUN_40014d74` reads `0xd0000` (14
+  bytes) at boot into RAM `0x9fc157d8`; that address appears as a constant only
+  in that read, in no other function of the nine decompiled APs. Word `3` of the
+  record therefore has no reader in the community corpus (UNKNOWN; a ROM or
+  engine consumer is possible).
+* **VERIFIED (kernel op table, SDK-hint names):** The format routines call kernel
+  op `0x2c`, which `evidence/kernel-op-table-2026-11-27/kernel-op-table.txt`
+  lists as `FORMAT_DISK` (bank 3 entry `0x2f0c96fd`). The drive index is the
+  first argument (`0` for the first drive, `1` for the card), as in the existing
+  note on op `9(1)`. This ties `FUN_40254cd8` and `FUN_40254f50` to the actual
+  disk format, not only to a library rebuild.

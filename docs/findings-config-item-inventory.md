@@ -238,12 +238,14 @@ proof of a store to flash.
   `+0x1f`, `+0x21..+0x24`), consistent with it being the settings UI. Field
   `+0xe` has by far the most accesses (39 reading and 30 writing functions in `setting`)
   and is read in `config`, `mainmenu`, `music`, `setting` and `udisk`;
-  its meaning is UNKNOWN.
+  its meaning is resolved in the `+0xe` section below (language and text
+  encoding).
 * VERIFIED (decompile): `+0x19` is written in `mainmenu`, `mengine` and `music`
   (the EQ selector mirror noted in `findings-persistent-dae-writers.md`) and
   `+0x18..+0x1b` are read in `mengine` (the builder gate and neighbours).
-* `+0x25` and `+0x26` are accessed in `mainmenu`, `music` and `setting`; their
-  meaning is UNKNOWN.
+* `+0x25` and `+0x26` are accessed in `mainmenu`, `music` and `setting`; they are
+  the repeat mode and shuffle flag (see the `+0x24..+0x26` section and
+  `findings-sty-string-table.md`).
 
 ### Settings field `+0xe` is the language/text-encoding selector (static, 2026-12-08)
 
@@ -266,9 +268,8 @@ Same inputs and method as above.
   byte into a message (`0x2005`).
 * **INFERENCE:** `+0xe` is the user language, which also selects the code page
   used to read non-Unicode text (the `1250l.tbl`..`1257l.tbl` and `874l.tbl`
-  members are code-page tables). The mapping of each value to a named language
-  is UNKNOWN: the order of the setter functions was not tied to the order of the
-  strings.
+  members are code-page tables). The value-to-language mapping is now VERIFIED in
+  `findings-sty-string-table.md` (default 2 is English).
 
 ### Settings fields `+0x24`, `+0x25`, `+0x26` (static, 2026-12-08)
 
@@ -290,5 +291,14 @@ Same inputs and method as above.
   one play-mode byte sent to the engine, with `+0x25` in the low nibble and
   `+0x26` in the high nibble. `music.ap` `FUN_40154ddc` splits a value the same
   way (`& 0xf` to `+0x25`, `& 0xf0` to `+0x26`).
-* **UNKNOWN:** which menu entries map to the values 0..4 and `0x10`, and what
-  `+0x24` selects.
+* **Resolved later the same day:** the menu mapping (repeat off/one/all/folder = 0/1/2/4,
+  shuffle = `0x10`) and the meaning of `+0x24` (play scope: all tracks, album, artist,
+  genre) are VERIFIED in `findings-sty-string-table.md`.
+* **VERIFIED (release diff, 2026-12-08):** `+0x25 = 3` is "Repeat 1 stop" (play
+  the current track once, then stop). The release note dated 2024-04-24 adds
+  this feature; the matching `setting.ap` setter (`FUN_40155148` in the current
+  corpus) writes `+0x25 = 3` and is reached from a fifth entry added to the
+  Repeat submenu (`setting.mcg` node 15, child index 4, new string id). This
+  closes the "value 3 unused" gap noted above: the full `+0x25` map is `0` off,
+  `1` one, `2` all, `3` one-then-stop, `4` folder. See
+  `findings-release-note-diffs.md` for the string-table and menu-tree diff.
