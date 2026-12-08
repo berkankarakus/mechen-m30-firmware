@@ -1,57 +1,79 @@
-# M30 DSP member boundary
+# `.dsp` members: container format and instruction-set tests (static, 2026-12-08)
 
-This note records only byte-level facts about the extracted `.dsp` members.
-It does not claim that the descriptor words are decoded, and no DSP payload is
-executed by the probe.
+Inputs: the 18 `.dsp` members in `analysis/community/fw` (and `jpeg.dsp`).
+Labels: VERIFIED = read from file bytes or from a counted test, INFERENCE =
+deduced, UNKNOWN = not established. No firmware or analysis file was modified.
+No chip identity is assumed.
 
-## Reproducible check
+## Container header (VERIFIED, file bytes)
 
-```sh
-PYTHONPATH=tools/emu python3 tools/emu/dsp_binary_probe.py \
-  --analysis-root analysis
-python3 -m unittest tools/emu/test_dsp_binary_probe.py
-```
+Every member starts with the magic `0x78687179` (`yqhx`), followed by:
 
-All 18 DSP members are present in the six local extractions (`stock`,
-`community`, `first-pass-verify`, `v1.101.11`, `v1.101.12`, and `v5`). Every
-member is byte-identical across those six copies. The probe therefore gives us
-a safe regression boundary: a community change did not alter decoder/DSP
-members in this corpus.
+| Word | Content |
+| --- | --- |
+| 1 | `0x2004XXYY`; the second byte `XX` is a group number (see below) |
+| 2 | file offset of the last segment (or a size) |
+| 3 | `0x120` for most members; `0x3240`, `0x8`, `0x2fd8` for `adppdrc`, `adppext`, `audiopp` |
+| 4 | `0x20000` (`0x34200` for `adppdrc`, `adppext`, `audiopp`) |
+| 5.. | segment triplets `{file offset, size, DSP address}` where present |
 
-## Header boundary
+Examples of the triplets: `aewav.dsp` `{0x400, 0x1a8, 0x2a000}` and
+`{0x800, 0xd88, 0x29000}`; `aemp3.dsp` `{0x400, 0x4f64, 0x30000}` and
+`{0x5600, 0x5cb8, 0x29000}`; `jpeg.dsp` `{0x400, 0xbde, 0x2f800}` and
+`{0x1200, 0x5af8, 0x29000}`; `adogg.dsp` `{0x400, 0x1008, 0x2aae0}` and
+`{0x1700, 0x1a28, 0x29000}`. The first segment (file offset `0x400`) is data;
+the second, loaded at DSP address `0x29000`, is code. Bytes `0x200..0x3ff` are
+zero in `aewav.dsp` (not checked in every member). Members without a parsed triplet (for example `adaac.dsp`, `admp3.dsp`)
+use the same header layout but the triplet table was not decoded.
 
-Every member starts with the four bytes `79 71 68 78` (`yqhx`) at file offset
-`0x00`. The four bytes at offset `0x04` are not another `yqhx` marker. This is
-different from the resident driver/AP container parsed by `tools/emu/yqhx.py`,
-where the marker is at offset `0x04`; treating a DSP member as a resident YQHX
-image would therefore be an unsafe false match.
+* **VERIFIED:** The group number `XX` is `0` for `admp3`, `1` for `adwma` and
+  `adwmal`, `2` for `adwavh` and `jpeg`, `3` for `adaac` and `adaax`, `4` for
+  `adalac` and `adape`, `5` for `addsd`, `adflac` and `adtta`, `6` for `adogg`,
+  `0x28` for `aewav` and `0x29` for `aemp3`. `adppdrc`, `adppext` and `audiopp`
+  also have `XX = 2` but a non-zero low byte (`0x20040201`, `YY = 1`).
+* **INFERENCE:** Members that share a group number are alternatives for one
+  slot, and the `ad*` / `ae*` prefixes mean decoder and encoder. The names
+  suggest the formats (MP3, WMA, WAV, AAC, ALAC, APE, DSD, FLAC, TTA, Ogg,
+  JPEG), but the code was not read to confirm them.
 
-The first eleven little-endian words of the three highest-priority members are
-recorded below exactly as observed. Their meanings remain intentionally
-unassigned.
+## Data segment example (VERIFIED, bytes)
 
-| Member | Size | Header words at `0x00..0x28` |
-|---|---:|---|
-| `admp3.dsp` | `0x11200` | `0x78687179, 0x20040000, 0x00000400, 0x00000120, 0x00020000, 0x00000000, 0x00000000, 0x00000000, 0x00000600, 0x00006878, 0x00029000` |
-| `aewav.dsp` | `0x1600` | `0x78687179, 0x20042800, 0x00000600, 0x00000120, 0x00020000, 0x00000400, 0x000001a8, 0x0002a000, 0x00000800, 0x00000d88, 0x00029000` |
-| `audiopp.dsp` | `0x5400` | `0x78687179, 0x20040201, 0x00000600, 0x00002fd8, 0x00034200, 0x00000400, 0x00000148, 0x00037e00, 0x00000000, 0x00000000, 0x00000000` |
+The data segment of `aewav.dsp` (file offset `0x400`) holds values `7, 8, 9, 10,
+11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, ...` stored one per 32-bit unit
+with the value in the low halfword (starting at file offset `0x402`). This is
+the standard IMA ADPCM step-size table, which fits a WAV (ADPCM) encoder.
 
-These values establish a descriptor shape and version stability, not a load
-plan. In particular, the existing resident `YQHX` three-segment parser must
-not be reused until a DSP-specific loader/caller proves the field order.
+## Instruction-set tests on the code segments (VERIFIED counts)
 
-## Codec markers
+Code segments tested: `aewav.dsp` (file `0x800`), `jpeg.dsp` (`0x1200`),
+`aemp3.dsp` (`0x5600`) and `adogg.dsp` (`0x1700`).
 
-`aewav.dsp` contains `RIFF`, `WAVE`, `fmt `, and `data` at offsets `0xd0a`,
-`0xd20`, `0xd34`, and `0xe02`. `addsd.dsp` contains `PROP`, `DBOD`, and
-`CHAN` at `0xdd0`, `0xdfc`, and `0xe02` (and `DSD ` at multiple offsets).
-These are strong format-data markers, but they do not prove the runtime call
-graph or whether the corresponding member is a decoder, parser, or helper.
+* No known return encoding appears: MIPS32 little- and big-endian `jr ra`,
+  MIPS16e `jrc ra` (`0xe8a0`, zero hits against 517 in a `music.ap` sample),
+  ARM `bx lr`, Thumb `bx lr`, Xtensa `ret` and ARC `j [blink]` give zero or only
+  chance counts. MIPS16e `SAVE` (`0x64xx`) is also absent. So the code is not in
+  a MIPS, ARM, Thumb, Xtensa or ARC encoding.
+* Byte entropy by position modulo 4 is about `6.5, 5.5, 6.5, 5.5` in every tested
+  segment: the second and fourth bytes of each 32-bit word carry the opcode
+  information. Whole 32-bit words repeat often (`0xfcb01180`, `0xfcb01580`,
+  `0xfcb01588`, `0xfb72d588` in `jpeg.dsp`; `0xfe1005c0`, `0xfe1001c0`,
+  `0xfcb01d88` in `aemp3.dsp`), and halfwords `0xfcb0`, `0xfb72`, `0xfe19`,
+  `0xf980`, `0xfe10` dominate the upper halves.
+* **INFERENCE:** The code is a proprietary instruction set of 32-bit
+  little-endian words with the opcode in the upper halfword and register or
+  immediate fields in the lower halfword (for example the family
+  `0xfcb0xxxx`). The set is not defined in this repository's Ghidra environment
+  and no public specification was found in the checked-out references
+  (the `.dsp` files in the PD196 tree are Visual C++ project files, not DSP code).
+* **UNKNOWN:** The exact instruction set, its register model and how the
+  DSP address space (`0x29000` code, `0x2a000..0x37e00` data) maps to the
+  CPU's memory. A disassembler or a Ghidra processor module would have to be
+  written from the data above; there is no way to validate it without a
+  reference or a hardware trace.
 
-## Consequence for emulation
+## What this means for decompilation
 
-The safe emulator boundary is currently a non-executing DSP asset registry:
-identify the member, verify its hash/header, and expose its raw payload to a
-future loader model. No DSP instruction emulation or fade/ASRC conclusion is
-claimed from these bytes alone. The next evidence target is the caller/loader
-that selects these members and supplies the EQ/playback parameter block.
+A decompile of the `.dsp` members is not possible with the tools in the
+repository. The usable results are the container layout, the segment
+load addresses, and the identification of tables (such as the ADPCM step
+table) in the data segments.
