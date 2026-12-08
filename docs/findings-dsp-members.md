@@ -77,3 +77,38 @@ A decompile of the `.dsp` members is not possible with the tools in the
 repository. The usable results are the container layout, the segment
 load addresses, and the identification of tables (such as the ADPCM step
 table) in the data segments.
+
+## Post-processing DSP MIPS16 disassembly check (2026-12-08)
+
+The `adppdrc.dsp` and `audiopp.dsp` code sections were also passed through
+GNU `mipsel-linux-gnu-objdump` as little-endian MIPS16, using the destinations
+from the parsed `yqhx` section records:
+
+| Member | File range | DSP destination | Length |
+| --- | --- | --- | --- |
+| `adppdrc.dsp` | `0xf00..0x413f` | `0x34200` | `0x3240` |
+| `audiopp.dsp` | `0x600..0x35d7` | `0x34200` | `0x2fd8` |
+
+The decoder emits plausible-looking MIPS16 mnemonics and many in-range branch
+destinations, so a successful disassembly alone is not an ISA identification.
+It also emits calls to addresses far outside each section (for example,
+`adppdrc` at `0x34338` decodes as `jal 0x04a0c125` and `audiopp` at `0x34372`
+as `jalx 0x00b70004`); neither section contains the familiar MIPS16e
+`jrc ra` halfword `0xe8a0`. These results do not prove the bytes are not MIPS16,
+because the DSP address map and call convention are unknown. They leave MIPS16
+unsupported as a working decode and do not improve the proprietary 32-bit-word
+inference above.
+
+A separate alignment/entropy check compared 3-byte and 4-byte grouping across
+the six code sections listed here and in the earlier instruction-set sweep.
+All six code lengths are multiples of four; `aewav`, `jpeg`, and `audiopp` have
+two-byte remainders when divided by three. For every section, modulo-3 byte
+entropy lanes are nearly flat (about 6.4-7.0 bits), while modulo-4 lanes 1 and
+3 are consistently lower than lanes 0 and 2 (about 5.3-6.1 versus 6.3-6.9
+bits). That supports 4-byte word organization over a naively packed 24-bit
+stream. It does not establish a 32-bit instruction width: 24-bit instructions
+could be padded or accompanied by metadata, and the actual DSP memory/packing
+rules remain unknown.
+
+The IMA ADPCM step-size table in `aewav.dsp` remains a data-table
+identification only. It does not reveal the encoder instructions or DSP ISA.
