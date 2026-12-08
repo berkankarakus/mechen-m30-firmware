@@ -4,7 +4,7 @@ Bu belge yalnızca güncel çalışma durumunu ve değişmez güvenlik kurallar�
 tutar. Ayrıntılı kanıtlar ilgili `findings-*.md` belgelerinde, emulator
 kapsamı [`qemu-coverage.md`](qemu-coverage.md) içinde tutulur.
 
-## Güncel durum — 2026-12-02
+## Güncel durum — 2026-12-08
 
 Bu tarihte çalışma dalı `main`; aşağıdaki 2026-11-25 dal/worktree bilgisi
 tarihsel checkpoint'tir.
@@ -70,6 +70,7 @@ tarihsel checkpoint'tir.
 | `FUN_bfc084ec` callback tüketicisi | VERIFIED (MIPS16 p-code; callback hedefleri sentetik) | `run_kernel_timer_callback_consumer_probe.sh` üç çağrıda 5 yuvalı `0x13da0` tablosunun periyot/sayaç işlemesini ve callback sırasını doğruladı (`B,C`; `A,B`; `B`). Fonksiyona normalde hangi olayın girdiği ve sayaç birimi UNKNOWN. [`findings-kernel-op-table.md`](findings-kernel-op-table.md#kernel-operation-0x21-callback-registry). |
 | aud_dev op `1` meşgul yolu (`cfg+0x28`) | VERIFIED (MIPS16 p-code; delay ve memcpy sentetik) | `run_auddev_service31_effect_probe.sh` PASS: bir kez `(2,0,0,0x31)` gecikme çağrısı. Bayrak set kalırsa servis dönüş değerinden bağımsız `-1`/0 kopya; temizlenirse normal yol/16 kopya. `tools/sim/auddev_dae_update.py` artık isteğe bağlı sentetik post-delay gate gözlemiyle bu tek denemeyi modeller; callback yoksa fail-closed, gate kalırsa `AudDevDaeBusyError(return_code=-1)`. Gecikme birimi ve gerçek eşzamanlı temizleyici UNKNOWN. |
 | aud_dev `+8` hoparlör telafisi | VERIFIED (MIPS16 p-code; VFS, VM_READ ve memcpy sentetik) | `run_auddev_speaker_comp_probe.sh` PASS: `+0x93=0` → `spk_comp.dat` open/read/read/close; `+0x93=1` → kernel op `0x12` kaynak `0x001f0000/8` ve `0x001f0008/8`; ikisinde sonra 16 EQ bandı kopyası. Count-2 koşusunda `cfg+0x134=0x00020001`; sıfır düzeltmelerle EQ bantları girdiye eşit. Host model yalnızca sentetik loader, 48 kHz ve count 2 ile bu opak tabloları state'e alır; diğer girdiler fail-closed. Gerçek dosya/VM içeriği ve sonraki DSP kullanımı UNKNOWN; `+8` yazarı UNKNOWN. |
+| DSP ISA / code-section byte matches | UNKNOWN (ISA); VERIFIED (byte identity/data tables) | `adppdrc.dsp` ve `audiopp.dsp` sections at `0x34200` raw-byte karşılaştırmada `0x3e9` bayt ortak içerik gösteriyor; başlangıçlar section offset `0x583/0x553` (`mod 4 = 3`). 4-bayt-unit karşılaştırması `0x584/0x554`'te `0x3e8` bayt eşleşme veriyor; hizalama bu karşılaştırmanın kurulumundan geliyor ve ISA kanıtı değil. `aewav.dsp`'de 89 değerli IMA ADPCM step-size dizisi ve iki index-adjust dizisi standart tablo baytlarıyla eşleşiyor; bunlar veri kanıtı, algoritma/ISA çözümü değil. Tekrar üretme: `tools/emu/dsp_code_alignment.py`; ayrıntı [`findings-dsp-members.md`](findings-dsp-members.md). |
 | Host EQ/DAE oynatma oturumu | VERIFIED model bileşimi; fiziksel etkiler UNKNOWN | `FirmwareEqAudioSession` slider editini builder/SHM ile birleştiriyor, `music_start` kayıtlı seçiciyi uyguluyor, `play(rate)` `mmm_mp` DSP adını ve ölçülmüş `aud_dev` `cfg+0x3a/+0x28/+0x40` durumunu çıkarıyor. İptal UI değerlerini geri alırken son önizleme SHM'de kalıyor. Mode-1 aralık ve tam frekans düzeltmeleri birlikte etkinleştirilince p-code ve host çıktısı aynı: Rock'un ilk üç kazancı `50/30/0` → `77/52/-11`; mode-2 frekans düzeltmesi de modelleniyor. Exact-freq signed alanları hedef frekansların ardından `+0xce/+0xd2/+0xd6` konumlarında. Speaker compensation yalnızca açık sentetik tablo loader'ıyla 48 kHz/count-2 probed case için modelleniyor; diğer durumlar fail-closed. ROM, DSP ve ses etkisi çalıştırılmıyor. `M30PreviewSession` bu izi JSON-safe olarak yayımlıyor. |
 | `drv_dac.drv` ses seviyesi ve kazanç işlemleri (op 1..3) ve çağıranları | VERIFIED (MIPS16 p-code, I2C yazım yardımcısı sentetik/kaydediliyor); parça kimliği UNKNOWN | `tools/ghidra/run_dac_volume_ops_probe.sh` PASS: op 2 `dev 0x34 reg 0x58 = 0xeabd` ve `dev 0xc0 reg 2 = mute/adım`, op 3 `dev 0x34 reg 0x56 = yüzde ölçekli 16 bit`, op 1 ikisini zincirler. Çağıranlar kernel slot `0x0b` stub'ı üzerinden: `config.ap` boot (op 0, 3, 2), MEngine init/`FUN_60210d00` (mod/ses baytı `0x9fc1a1c8+0x17/+6`), `usound.ap`. `0x9fc1a1c8` paylaşılan uygulama durumu: `+6` ses (yazarı `FUN_486d4800`/`FUN_60b50f00`), `+0x17` mod (ayar bloğu `+0x1f`'den; `setting.ap` üç satırlı menü 0/1/2 yazıyor, etiket eşlemesi INFERENCE). Fade eğrisi ve cihaz kimliği bilinmiyor. Model: `tools/sim/dac_volume.py`. |
 
@@ -567,6 +568,50 @@ Yeni bir davranış ancak şu sırayla eklenir:
 3. Belirsiz kısmı fail-closed bırak.
 4. Regression test ve ilgili finding dokümanını güncelle.
 5. Tek anlamlı kapsamla commit et; push yapma.
+
+## DSP üyeleri: Codex için yön (2026-12-08)
+
+Kanıt dosyası [`findings-dsp-members.md`](findings-dsp-members.md). Aşağıdakiler
+hash-pinned `analysis/community/fw` üzerinde yeniden doğrulandı; DSP komut
+kümesi (ISA) ve kod akışı hâlâ **UNKNOWN**, bu notlar onu çözmez.
+
+* **VERIFIED:** `aewav.dsp` dosya ofsetleri `0x568` ve `0x588`'de aynı 16 girişli
+  dizi var (32-bit little-endian int): `-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8`.
+  Bu, standart IMA ADPCM index-adjust tablosudur; 89 değerlik step-size tablosuyla
+  birlikte `aewav.dsp`'nin IMA ADPCM ile ilişkili veri taşıdığını destekler.
+  Yalnızca veri tablosu düzeyindedir; kodlayıcı/çözücü kod akışı çözülmedi.
+* **VERIFIED (bayt özdeşliği):** `adppdrc.dsp` (segment dosya ofseti `0xf00`,
+  boyut `0x3240`) ve `audiopp.dsp` (segment dosya ofseti `0x600`, boyut `0x2fd8`)
+  aynı DSP adresine (`0x34200`) yüklenir. İki segment arasında tam `0x3e9` (1001)
+  baytlık ardışık özdeş blok var: `adppdrc.dsp` `0x1483`, `audiopp.dsp` `0xb53`.
+  Konum-hizalı karşılaştırma yalnızca 409 eşit bayt ve en uzun `0x28` bayt
+  verir; eşleşme kaydırmalıdır (segment içinde 1411 ve 1363), bu yüzden sabit
+  ofsetli karşılaştırma bunu kaçırır. Bayt özdeşliği kod paylaşımını, komut
+  sınırını veya komut genişliğini kanıtlamaz.
+* **INFERENCE (zayıf):** Özdeş bloğun hemen sonrasında 32-bit hizalı sözcükler
+  (`de9b12c5` / `de9b0238`, sonra `fcb01188` ve `fb715189` iki dosyada aynı,
+  ardından `458058c8` / `4580d4b6`) yalnızca düşük 16 bitte ayrışıyor. Bu, sabit
+  genişlikli 32-bit sözcük ve 16 bitlik bir operand/sabit alanı hipotezini
+  destekler ama tek başına kanıt değildir. Eşleşme `mod 4 = 3` başlasa da
+  faz ölçümünde göreli faz 1, mutlak 4-bayt hizalı sözcük başlangıçlarına
+  karşılık geliyor ve tekrarlı-sözcük sayısı diğer fazlardan yüksek; bu zayıf
+  destek sağlar, komut biçimini kanıtlamaz.
+
+Tamamlanan ilk ölçüm turu:
+
+1. `0x3e9` ortak blok çıkarıldı; faz-1 hizası tekrar sayımıyla zayıf destek
+   buldu.
+2. Yüksek-bayt ve üst-16-bit dağılımları ölçüldü; tek başlarına komut alanını
+   belirlemiyor.
+3. `aewav.dsp` kod bölümüyle karşılaştırıldı; sonraki sözcüklerin dört üst
+   yarım-sözcüğünden üçü orada mevcut.
+4. Ölçümler `findings-dsp-members.md`'ye UNKNOWN/INFERENCE sınırlarıyla yazıldı.
+
+Bu ilk ölçüm turu tamamlandı ve `findings-dsp-members.md`'ye kaydedildi. Faz-1
+tekrarlı-sözcük sayımı hizalı fazı destekliyor; üst-16-bit ortaklığı `aewav`
+kodunda kısmi, yüksek-bayt histogramları ise belirleyici değil. Bunların hiçbiri
+ISA çözümü sayılmıyor. Sonraki adım, farklı bir referans/çıktı çifti veya ISA
+belirtimi olmadan mnemonic çıkarmaya çalışmak değil; yeni kanıt kaynağı bulmak.
 
 ## Kanonik belgeler
 

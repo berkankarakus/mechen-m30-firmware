@@ -36,12 +36,20 @@ use the same header layout but the triplet table was not decoded.
   suggest the formats (MP3, WMA, WAV, AAC, ALAC, APE, DSD, FLAC, TTA, Ogg,
   JPEG), but the code was not read to confirm them.
 
-## Data segment example (VERIFIED, bytes)
+## Data segment example (VERIFIED bytes; algorithm use is INFERENCE)
 
-The data segment of `aewav.dsp` (file offset `0x400`) holds values `7, 8, 9, 10,
-11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, ...` stored one per 32-bit unit
-with the value in the low halfword (starting at file offset `0x402`). This is
-the standard IMA ADPCM step-size table, which fits a WAV (ADPCM) encoder.
+In `aewav.dsp` (SHA-256
+`70e531f2a196c6c895717b28fd7194f7886e7ee35f850026b7ef0ddd267caebc`), the
+data section starts at file offset `0x400` and is `0x1a8` bytes long. Its
+89 low halfwords, at `0x402 + 4*i` for `i = 0..88`, exactly match the standard
+IMA ADPCM step-size sequence. Two 8-element signed tables at file offsets
+`0x568` and `0x588` both contain `[-1, -1, -1, -1, 2, 4, 6, 8]`, the standard
+IMA ADPCM index-adjust sequence.
+
+This is a byte-level identification of data tables. It supports the inference
+that `aewav.dsp` contains IMA ADPCM-related data, but does not establish which
+code path consumes the tables, prove the full encoder algorithm, or reveal
+the DSP instruction set.
 
 ## Instruction-set tests on the code segments (VERIFIED counts)
 
@@ -112,3 +120,52 @@ rules remain unknown.
 
 The IMA ADPCM step-size table in `aewav.dsp` remains a data-table
 identification only. It does not reveal the encoder instructions or DSP ISA.
+
+## Cross-image byte matches (VERIFIED bytes, ISA remains UNKNOWN)
+
+`tools/emu/dsp_code_alignment.py` compares exact runs in sections selected by
+their YQHX destination. On the `0x34200` sections of `adppdrc.dsp` and
+`audiopp.dsp`, the four-byte-unit comparison reports a shared `0x3e8`-byte
+run at section-relative offsets `0x584` and `0x554`. Those offsets are
+four-byte aligned by construction because this comparison tokenizes from
+section offset zero into four-byte units. Raw-byte comparison finds a slightly
+longer `0x3e9`-byte match starting at `0x583` and `0x553` (both `mod 4 = 3`).
+This establishes byte-identical content in the two sections; it does not
+establish instruction boundaries, code reuse, or a 32-bit instruction width.
+`SequenceMatcher` reports blocks from one selected alignment, not every
+possible shared run; a missing block is not evidence that no other match
+exists.
+At fixed section offsets, only 409 bytes are equal and the longest run is
+`0x28` bytes at `0x388`, so the long exact match is shifted between images.
+For the `0x3e9`-byte region, relative phase 1 corresponds to 4-byte aligned
+section addresses (`0x584` and `0x554`). That phase has 73 word slots whose
+32-bit values repeat, versus 23, 17, and 27 slots for phases 0, 2, and 3.
+Immediately after the region, all four compared words have equal upper 16 bits;
+three complete words are equal. In the aligned `aewav.dsp` code section at
+`0x29000`, three of those four upper-halfword values occur (`0xde9b`: 12,
+`0xfb71`: 10, `0x4580`: 7); `0xfcb0` occurs zero times. These counts are
+**INFERENCE only**: repeated words and partial upper-halfword overlap suggest
+an alignment/encoding pattern, but do not identify opcodes or prove a shared
+instruction format. Aligned-word high-byte distributions also vary: the most
+common high bytes are `0xf9`/`0xfb` (220/216 of 3216 words) in `adppdrc`,
+`0x00`/`0xf9`/`0x01` (217/206/194 of 3062) in `audiopp`, and
+`0x00`/`0xf9`/`0xff` (99/77/60 of 866) in `aewav`. This simple histogram is
+not sufficient to infer an opcode field.
+Input SHA-256: `adppdrc.dsp`
+`41ded2070af79c2741d601ec1c68f5b4b2b7a2d2312b1a1df147f51c0e2c62e2`;
+`audiopp.dsp`
+`18aea575682ea8e1ea7fb354ced3a24a02a5893480035b642ada24a9cf7e3036`.
+
+Reproduce:
+
+```sh
+PYTHONPATH=tools/emu python3 tools/emu/dsp_code_alignment.py \
+  --destination 0x34200 --minimum-length 32 \
+  --reference analysis/community/fw/aewav.dsp --reference-destination 0x29000 \
+  analysis/community/fw/adppdrc.dsp analysis/community/fw/audiopp.dsp
+```
+
+This provides a reproducible byte-comparison aid for future DSP work. A
+candidate parser could be checked against these identical regions, but the
+current result does not justify promoting the 32-bit-word organization
+hypothesis to VERIFIED or implementing an ISA model.
