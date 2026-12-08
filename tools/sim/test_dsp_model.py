@@ -7,6 +7,7 @@ from m30_model import build_firmware_eq_structure
 from dsp_model import (
     MMM_MP_DSP_NAMES,
     apply_config_bin_dae_defaults,
+    mmm_mp_decoder_dsp_name,
     select_aud_dev_dae_groups,
     select_dsp,
     select_initial_mengine_dsp_from_config_bin,
@@ -22,6 +23,16 @@ class DspSelectorTests(unittest.TestCase):
         self.assertEqual(selection.firmware_name, "adMP3.dsp")
         self.assertEqual(selection.member_name, "admp3.dsp")
         self.assertEqual(len(MMM_MP_DSP_NAMES), 16)
+
+    def test_decoder_format_codes_are_one_based(self):
+        self.assertEqual(mmm_mp_decoder_dsp_name(3), "adWAVH.dsp")
+        self.assertEqual(mmm_mp_decoder_dsp_name(4), "adFLAC.dsp")
+
+    def test_decoder_format_code_bounds_are_explicit(self):
+        for format_code in (0, 17):
+            with self.subTest(format_code=format_code):
+                with self.assertRaises(ValueError):
+                    mmm_mp_decoder_dsp_name(format_code)
 
     def test_missing_member_is_not_executed_or_invented(self):
         with tempfile.TemporaryDirectory() as tmp:

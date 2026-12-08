@@ -69,7 +69,12 @@ public class RunMmmMpDspStartProbe extends GhidraScript {
         emulator.writeRegister("pc", ra & ~1L);
     }
 
-    private void runCase(int processingFlag, int sampleRate) throws Exception {
+    private void runCase(
+        int processingFlag,
+        int sampleRate,
+        int decoderFormatCode,
+        String expectedDecoderName
+    ) throws Exception {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> openedNames = new ArrayList<>();
         try {
@@ -79,7 +84,7 @@ public class RunMmmMpDspStartProbe extends GhidraScript {
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             word(emulator, SHM_CELL, SHM);
             emulator.writeMemory(addr(SHM + 2), new byte[] {(byte)processingFlag});
-            word(emulator, CONTEXT + 0x80, 2);
+            word(emulator, CONTEXT + 0x80, decoderFormatCode);
             word(emulator, CONTEXT + 0x90, sampleRate);
             emulator.writeRegister("sp", RAM + RAM_SIZE - 0x100);
             emulator.writeRegister("ra", STOP | 1L);
@@ -126,13 +131,22 @@ public class RunMmmMpDspStartProbe extends GhidraScript {
             }
             require(returned, "DSP start did not return");
             require(openedNames.size() == 2, "expected two DSP opens: " + openedNames);
+            require(openedNames.get(0).equals(expectedDecoderName),
+                String.format("format-code=%d rate=%d got decoder %s expected %s",
+                    decoderFormatCode, sampleRate, openedNames.get(0), expectedDecoderName));
             String expected = processingFlag == 0 ? "adppext.dsp"
                 : sampleRate <= 48000 ? "adppdrc.dsp" : "audiopp.dsp";
             require(openedNames.get(1).equals(expected),
                 String.format("flag=%d rate=%d got %s expected %s",
                     processingFlag, sampleRate, openedNames.get(1), expected));
-            println(String.format("MMM_MP DSP CASE flag=%d rate=%d decoder=%s second=%s",
-                processingFlag, sampleRate, openedNames.get(0), openedNames.get(1)));
+            println(String.format(
+                "MMM_MP DSP CASE format-code=%d flag=%d rate=%d decoder=%s second=%s",
+                decoderFormatCode,
+                processingFlag,
+                sampleRate,
+                openedNames.get(0),
+                openedNames.get(1)
+            ));
         } finally {
             emulator.dispose();
         }
@@ -283,9 +297,13 @@ public class RunMmmMpDspStartProbe extends GhidraScript {
         runPlayHandlerDispatch();
         for (int flag : new int[] {0, 1}) {
             for (int rate : new int[] {44100, 48000, 48001, 96000}) {
-                runCase(flag, rate);
+                runCase(flag, rate, 2, "adWMA.dsp");
             }
         }
-        println("MMM_MP DSP START P-CODE PASS cases=8 synthetic=fill,open,MMIO,RAM");
+        runCase(1, 48000, 3, "adWAVH.dsp");
+        runCase(1, 96000, 3, "adWAVH.dsp");
+        runCase(1, 48000, 4, "adFLAC.dsp");
+        runCase(1, 96000, 4, "adFLAC.dsp");
+        println("MMM_MP DSP START P-CODE PASS cases=12 decoder-format-cases=4 synthetic=fill,open,MMIO,RAM");
     }
 }

@@ -32,9 +32,18 @@ public class RunAuddevIdx18Drc extends GhidraScript {
             hex(snap(e, 0, 4)), hex(snap(e, 0x10, 4)), hex(snap(e, 0x28, 4)), hex(snap(e, 0x3a, 2)), hex(snap(e, 0x40, 2)));
     }
 
-    void scenario(String name, long rate, int drc, byte[] baseInput) throws Exception {
+    void scenario(String name, long rate, int drc, byte[] baseInput, boolean gainWrap)
+            throws Exception {
         byte[] input = baseInput.clone();
         input[0x0c] = (byte) drc;
+        if (gainWrap) {
+            input[0x14] = (byte) 0xf0;
+            input[0x15] = 0x7f;
+            input[0xc4] = 0x50;
+            input[0xc5] = 0;
+            input[0xc6] = 0x20;
+            input[0xc7] = 0;
+        }
         boolean prior = true;
         // reset state block (program memory) then seed
         memory.setBytes(addr(STATE), new byte[0x200]);
@@ -94,9 +103,15 @@ public class RunAuddevIdx18Drc extends GhidraScript {
             long v0 = reg(e, "v0");
             byte[] bandsAfter = snap(e, 0x94, 0x80);
             byte[] src = Arrays.copyOfRange(input, 0x10, 0x90);
+            byte[] expectedBands = src.clone();
+            if (gainWrap) {
+                expectedBands[4] = 0x10;
+                expectedBands[5] = (byte) 0x80;
+            }
             require(v0 == 0, "aud_dev op 1 returned an error");
             require(copies == (drc == 1 ? 19 : 16), "unexpected number of copy calls");
-            require(Arrays.equals(bandsAfter, src), "aud_dev copied bands differ from input");
+            require(Arrays.equals(bandsAfter, expectedBands),
+                "aud_dev adjusted bands differ from the expected input");
             int expectedRateFlag = rate <= 48000 ? 1 : 0;
             require(u16(e, 0x3a) == expectedRateFlag, "EQ flag differs from rate boundary");
             require(u16(e, 0x28) == expectedRateFlag, "cfg+0x28 differs from rate boundary");
@@ -107,7 +122,12 @@ public class RunAuddevIdx18Drc extends GhidraScript {
             println("  AFTER  " + fields(e));
             println("  BANDS16 before=" + (Arrays.equals(bandsBefore, new byte[0x80]) ? "all-zero" : hex(bandsBefore)));
             println("  BANDS16 after =" + hex(bandsAfter));
-            println("  BANDS16 equal-to-input(+0x10..+0x8f)=" + Arrays.equals(bandsAfter, src));
+            println("  BANDS16 equal-to-expected=" + Arrays.equals(bandsAfter, expectedBands));
+            if (gainWrap) {
+                require(u16(e, 0x98) == 0x8010,
+                    String.format("gain wrap result=%04x expected=8010", u16(e, 0x98)));
+                println("  GAIN-WRAP input=0x7ff0 adjustment=0x0020 output=0x8010");
+            }
         } finally { e.dispose(); }
     }
 
@@ -123,7 +143,12 @@ public class RunAuddevIdx18Drc extends GhidraScript {
         memory.createInitializedBlock("ram", addr(RAM), new ByteArrayInputStream(new byte[0x5000]), 0x5000, monitor, false).setWrite(true);
         memory.createInitializedBlock("state", addr(STATE), new ByteArrayInputStream(new byte[0x200]), 0x200, monitor, false).setWrite(true);
         long[] rates = {48000, 48001, 96000};
-        for (int drc : new int[] {1, 0}) for (long r : rates) scenario("drc" + drc + "-r" + r, r, drc, input);
-        println("AUDDEV IDX18 DRC P-CODE PASS cases=6 rates=48000,48001,96000 drc=0,1 synthetic-copy=1");
+        for (int drc : new int[] {1, 0}) {
+            for (long rate : rates) {
+                scenario("drc" + drc + "-r" + rate, rate, drc, input, false);
+            }
+        }
+        scenario("gain-wrap-r48000", 48000, 0, input, true);
+        println("AUDDEV IDX18 DRC P-CODE PASS cases=7 rates=48000,48001,96000 drc=0,1 gain-wrap=1 synthetic-copy=1");
     }
 }

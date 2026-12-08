@@ -289,6 +289,7 @@ class UnmodeledPathTests(unittest.TestCase):
     def test_mode_one_gain_adjustment_wraps_as_a_signed_halfword(self):
         cases = (
             (0x7FFF, 1, -0x8000),
+            (0x7FF0, 0x20, -0x7FF0),
             (-0x8000, -1, 0x7FFF),
         )
 

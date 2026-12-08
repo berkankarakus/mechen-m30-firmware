@@ -76,10 +76,18 @@ class DaeGroupSelection:
 
 
 def firmware_dsp_name(format_index: int) -> str:
-    """Return the exact mixed-case table entry used by ``mmm_mp.al``."""
+    """Return one zero-based entry from the ``mmm_mp.al`` DSP-name table."""
     if not 0 <= format_index < len(MMM_MP_DSP_NAMES):
         raise ValueError("mmm_mp DSP format index must be in the range 0..15")
     return MMM_MP_DSP_NAMES[format_index]
+
+
+def mmm_mp_decoder_dsp_name(format_code: int) -> str:
+    """Resolve the one-based decoder format code used by ``mmm_mp.al``."""
+    if not 1 <= format_code <= len(MMM_MP_DSP_NAMES):
+        raise ValueError("mmm_mp decoder format code must be in the range 1..16")
+
+    return firmware_dsp_name(format_code - 1)
 
 
 def _inspect_member(path: Path) -> tuple[int, str, tuple[int, ...]]:

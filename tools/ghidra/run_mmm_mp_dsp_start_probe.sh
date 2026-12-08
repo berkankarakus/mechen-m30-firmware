@@ -35,10 +35,20 @@ if ! GHIDRA_JAVA_OPTIONS="${GHIDRA_JAVA_OPTIONS:--Duser.home=$WORK/home}" \
   exit 1
 fi
 
-if ! grep -Fq 'MMM_MP DSP START P-CODE PASS cases=8' "$WORK/run.log"; then
+if ! grep -Fq 'MMM_MP DSP START P-CODE PASS cases=12 decoder-format-cases=4' "$WORK/run.log"; then
   cat "$WORK/run.log" >&2
   exit 1
 fi
+for marker in \
+  'MMM_MP DSP CASE format-code=3 flag=1 rate=48000 decoder=adWAVH.dsp second=adppdrc.dsp' \
+  'MMM_MP DSP CASE format-code=3 flag=1 rate=96000 decoder=adWAVH.dsp second=audiopp.dsp' \
+  'MMM_MP DSP CASE format-code=4 flag=1 rate=48000 decoder=adFLAC.dsp second=adppdrc.dsp' \
+  'MMM_MP DSP CASE format-code=4 flag=1 rate=96000 decoder=adFLAC.dsp second=audiopp.dsp'; do
+  if ! grep -Fq "$marker" "$WORK/run.log"; then
+    cat "$WORK/run.log" >&2
+    exit 1
+  fi
+done
 if ! grep -Fq 'MMM_MP EQ COMMAND P-CODE PASS' "$WORK/run.log"; then
   cat "$WORK/run.log" >&2
   exit 1

@@ -46,4 +46,4 @@ if ! grep -Fq "$PASS_PATTERN" "$WORK/run.log"; then
   exit 1
 fi
 
-grep -E 'COMPARE|RUN |BEFORE|AFTER|equal-to-input|WRITE|P-CODE PASS' "$WORK/run.log"
+grep -E 'COMPARE|RUN |BEFORE|AFTER|equal-to-(input|expected)|GAIN-WRAP|WRITE|P-CODE PASS' "$WORK/run.log"
