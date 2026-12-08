@@ -592,13 +592,20 @@ table resolves it to bank A3, file offset `0x1654`, window address `0x9255`
   reaches zero it reloads `+6` from `+4` and calls the function pointer at
   `+0`. This is a consumer of the low-address five-entry table. The six-entry
   table at `0x9fc1a9ec` has no consumer identified in this pass.
+- **VERIFIED, MIPS16 p-code with synthetic callbacks:**
+  `tools/ghidra/run_kernel_timer_callback_consumer_probe.sh` executes
+  `FUN_bfc084ec` for three consecutive calls. With periods/countdowns
+  `(2,2)`, `(1,1)`, `(3,1)` and an inactive fourth slot, callback order is
+  `B,C`, then `A,B`, then `B`; expired countdowns reload from the period field.
+  The callback targets are intercepted synthetic stubs, so this confirms the
+  table algorithm and call order, not callback code or a real timer event.
 - **INFERENCE:** the PD196 kernel enum names index `0x21` `SET_IRQ_TIMER1`.
   This is naming support from another firmware, not an M30 semantic proof.
 - **UNKNOWN:** which runtime event calls `FUN_bfc084ec`, what the five-entry
   countdown units represent, who consumes the six-entry table, and what the
-  duplicated `a1` fields mean beyond their observed storage. The probe does
-  not execute the table consumer. The IRQ save/restore and debug-print
-  services are synthetic.
+  duplicated `a1` fields mean beyond their observed storage. The consumer
+  probe directly enters the function; it does not establish its runtime caller.
+  IRQ save/restore, debug print, and callback targets are synthetic.
 
 Reproduce with:
 
