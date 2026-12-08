@@ -997,3 +997,39 @@ Correction (2026-12-08): the AP header of `usound.ap` lists three entry points
 (`0x40014c00`, `0x40054c00`, `0x40094c00`); `playlist`, `music`, `browser`,
 `mainmenu`, `setting` and `config` list four (the fourth is `0x400d4c00`). The
 statement above that `FUN_40054c00` is "the second entry" stays correct.
+
+### Config item `0x114` destination and use (static, 2026-12-08)
+
+Input: `analysis/community/fw/usound.drv`, SHA-256
+`e593bdd29c2a96d4d745cf1b5cae4da2ee71c2211c551e415209b18f54e600fc`, loaded with
+`FlatLoad.java` (`0xbfc2fe00`, file offset `0x200`, 46 functions) and decompiled
+with `DumpC.java`; pool values read from the mapped image. No p-code.
+
+* **VERIFIED (decompile and pool values):** the operation-3 handler
+  `FUN_bfc31de8` maps config index `0..5` to destinations `0x9fc33e00`,
+  `0x9fc33e08`, `0x9fc33cfe`, `0x9fc33cda`, `0x9fc33e1c` and `0x9fc33e20`.
+  Index `4` (config item `0x114`, whose payload is 8 bytes) therefore writes
+  `0x9fc33e1c`; this handler consumes only the first byte.
+* **VERIFIED (decompile):** the only reader of `0x9fc33e1c` in the driver is the
+  descriptor builder (the function ending with the `0x9fc33e20` format-flag
+  branch, around `0xbfc321ec`): bit `1` of the byte sets descriptor-block byte
+  `+0x36` to `3`, otherwise to `1`. With the stock `config.bin` item `0x114`
+  (first byte `3`), `+0x36` becomes `3`.
+* UNKNOWN: what descriptor-block byte `+0x36` means (not traced into the
+  emitted descriptor). The earlier guess that item `0x114` is an interface or
+  endpoint count is not supported by this trace.
+
+Update (2026-12-08): the byte `+0x36` of the descriptor block is identified.
+The block base is `0x9fc33c48` (pool `0xbfc321f0`), which is file offset
+`0x2948` of `usound.drv` (data image `0x2900` → `0x9fc33c00`): the
+configuration descriptor (`09 02 8a 00 03 …`). Offset `+0x36` falls on the
+first `bmaControls` byte of the Audio Control feature unit
+(`0a 24 06 09 01 01 01 02 02 00`: length `0x0a`, unit id `9`, source `1`,
+`bControlSize` 1, `bmaControls[0]` = `01`, `[1]` = `02`, `[2]` = `02`).
+**VERIFIED (descriptor bytes and builder):** the builder writes `3` when bit `1`
+of config item `0x114` is set and `1` otherwise, so with the stock value `3`
+the master-channel control bitmap is `3` (UAC bit 0 mute and bit 1 volume;
+INFERENCE for the bit names from the USB Audio class definition). The same
+builder's `+0x58`/`+0x59` are the format descriptor's `bSubframeSize` and
+`bBitResolution` (stock bytes `02`/`10`). This replaces the earlier "UNKNOWN
+meaning of `+0x36`" and the interface/endpoint-count guess.
