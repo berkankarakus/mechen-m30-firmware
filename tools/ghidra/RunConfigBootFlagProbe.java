@@ -28,6 +28,8 @@ public class RunConfigBootFlagProbe extends GhidraScript {
     private static final long SETTINGS_RAM = 0x9fc15654L;
     private static final long FLAG_ID = 0x2f0000L;
     private static final long APP_RECORD_ID = 0x20000L;
+    private static final int APP_RECORD_BYTES = 0x14;
+    private static final int APP_RECORD_MAGIC = 0x55ac;
     private static final long READ_WRITE_CELL = 0x40054e98L;
     private static final long FILL_COPY_CELL = 0x40054e9cL;
     private static final long SCALAR_GETTER_CELL = 0x40054eb8L;
@@ -163,13 +165,29 @@ public class RunConfigBootFlagProbe extends GhidraScript {
         return value;
     }
 
-    private void seedRecords(boolean invalidAppRecord) {
+    private byte[] appRecord(int length, int magic) {
+        byte[] value = new byte[length];
+        if (length >= 2) {
+            value[0] = (byte)magic;
+            value[1] = (byte)(magic >>> 8);
+        }
+
+        return value;
+    }
+
+    private byte[] appRecordWithMagic(byte[] source, int magic) {
+        byte[] value = source.clone();
+        value[0] = (byte)magic;
+        value[1] = (byte)(magic >>> 8);
+        return value;
+    }
+
+    private void seedRecords(byte[] appRecord) {
         persistentRecords.clear();
         persistentRecords.put(0, record(0x38, 0x55aa));
         persistentRecords.put(0xf0000, record(0xf0, 0x55b9));
         persistentRecords.put((int)FLAG_ID, record(4, 0));
-        persistentRecords.put((int)APP_RECORD_ID,
-            record(0x14, invalidAppRecord ? 0 : 0x55ac));
+        persistentRecords.put((int)APP_RECORD_ID, appRecord.clone());
         persistentRecords.put(0xd0000, new byte[0x78]);
         byte[] commonState = persistentRecords.get(0);
         commonState[0x18] = 0;
@@ -212,6 +230,10 @@ public class RunConfigBootFlagProbe extends GhidraScript {
         if (pc == (recordService & ~1L) || pc == (senderRecordService & ~1L)) {
             if (a3 == 0x12) {
                 byte[] data = persistentRecords.get(id);
+                if (id == (int)APP_RECORD_ID) {
+                    require(length == APP_RECORD_BYTES,
+                        String.format("id 0x20000 read length changed: 0x%x", length));
+                }
                 if (data == null || data.length < length) {
                     write(emu, a0, new byte[length]);
                     emu.writeRegister("v0", 1);
@@ -310,12 +332,15 @@ public class RunConfigBootFlagProbe extends GhidraScript {
         write(emu, 0x9fc15654L, record(0x38, 0x55aa));
         write(emu, 0x9fc15700L, record(0xf0, 0x55b9));
         write(emu, FLAG_RAM, persistentRecords.get((int)FLAG_ID));
-        write(emu, APP_RECORD_RAM, persistentRecords.get((int)APP_RECORD_ID));
+        byte[] appRecord = persistentRecords.get((int)APP_RECORD_ID);
+        write(emu, APP_RECORD_RAM, Arrays.copyOf(appRecord,
+            Math.min(appRecord.length, APP_RECORD_BYTES)));
         write(emu, 0x9fc155d8L, new byte[0x78]);
     }
 
-    private long runInitializer(boolean invalidRecord) throws Exception {
-        seedRecords(invalidRecord);
+    private long runInitializer(String label, byte[] appRecord, boolean invalidRecord)
+            throws Exception {
+        seedRecords(appRecord);
         resetCallCounts();
         EmulatorHelper emu = new EmulatorHelper(currentProgram);
         try {
@@ -381,6 +406,8 @@ public class RunConfigBootFlagProbe extends GhidraScript {
                         flag, persistedFlag));
                 require(flagRecordWrites == 1,
                     "invalid settings record should write flag record exactly once");
+                require(settingsRecordWrites == 1,
+                    "invalid settings record should be rewritten exactly once");
                 require((persistentRecords.get((int)APP_RECORD_ID)[0] & 0xff) == 0xac
                         && (persistentRecords.get((int)APP_RECORD_ID)[1] & 0xff) == 0x55,
                     "invalid settings record was not reinitialized with magic 0x55ac");
@@ -390,18 +417,55 @@ public class RunConfigBootFlagProbe extends GhidraScript {
                     "valid settings record unexpectedly set the index flag");
                 require(flagRecordWrites == 0,
                     "valid settings record unexpectedly wrote the flag record");
+                require(settingsRecordWrites == 0,
+                    "valid settings record unexpectedly rewrote id 0x20000");
             }
             println(String.format(
-                "CONFIG INIT CASE variant=%s record=%s steps=%d eq-active=%d eq-selector=%d flag-ram=0x%08x flag-record=0x%08x flag-writes=%d helper-reads=%d scalar=%d menu-config=%d fill=%d copy=%d",
-                variant, invalidRecord ? "invalid-0x20000" : "valid-0x20000",
+                "CONFIG INIT CASE variant=%s record=%s stored-length=0x%x magic=0x%04x steps=%d eq-active=%d eq-selector=%d flag-ram=0x%08x flag-record=0x%08x flag-writes=%d record-writes=%d helper-reads=%d scalar=%d menu-config=%d fill=%d copy=%d",
+                variant, label, appRecord.length, u16(appRecord, 0),
                 steps, loadedSettings[0x18] & 0xff, loadedSettings[0x19] & 0xff,
-                flag, persistedFlag, flagRecordWrites, helperReads,
+                flag, persistedFlag, flagRecordWrites, settingsRecordWrites, helperReads,
                 scalarCalls, menuCalls, fillCalls, copyCalls));
             return flag;
         }
         finally {
             emu.dispose();
         }
+    }
+
+    private void runRecordMatrix() throws Exception {
+        int scenarios = 0;
+        byte[] validRecord = appRecord(APP_RECORD_BYTES, APP_RECORD_MAGIC);
+        int[] magicValues = {0x0000, 0x55aa, 0x55ab, 0x55ac, 0x55ad, 0xffff};
+        for (int magic : magicValues) {
+            boolean invalid = magic != APP_RECORD_MAGIC;
+            runInitializer(String.format("magic-%04x", magic),
+                appRecordWithMagic(validRecord, magic), invalid);
+            scenarios++;
+        }
+
+        for (int offset = 2; offset < APP_RECORD_BYTES; offset++) {
+            byte[] variedRecord = validRecord.clone();
+            variedRecord[offset] = (byte)0xa5;
+            runInitializer(String.format("field-byte-%02x", offset), variedRecord, false);
+            scenarios++;
+        }
+
+        int[] storedLengths = {APP_RECORD_BYTES - 1, APP_RECORD_BYTES, APP_RECORD_BYTES + 1};
+        for (int storedLength : storedLengths) {
+            byte[] sizedRecord = appRecord(storedLength, APP_RECORD_MAGIC);
+            boolean invalid = storedLength < APP_RECORD_BYTES;
+            runInitializer(String.format("stored-length-%02x", storedLength),
+                sizedRecord, invalid);
+            scenarios++;
+        }
+
+        require(scenarios == 27, "unexpected id 0x20000 validity matrix size");
+        println(String.format(
+            "CONFIG RECORD MATRIX PASS variant=%s scenarios=%d magic=6 non-magic-bytes=18 stored-lengths=3 service=synthetic",
+            variant,
+            scenarios
+        ));
     }
 
     private void seedSenderRecords(EmulatorHelper emu, long flag, int storedApp) throws Exception {
@@ -557,9 +621,8 @@ public class RunConfigBootFlagProbe extends GhidraScript {
         ram.setExecute(true);
         loadTargets();
 
-        runInitializer(false);
+        runRecordMatrix();
         runSender(false);
-        runInitializer(true);
         runSender(true);
         println(String.format(
             "CONFIG BOOT FLAG P-CODE PASS variant=%s config-ap-sha256=%s config-bin-sha256=%s branch=0x%04x record-store=synthetic message-send=synthetic hardware=not-modeled",

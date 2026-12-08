@@ -54,7 +54,12 @@ run_variant() {
     echo "config boot flag probe did not report PASS for $variant" >&2
     return 1
   fi
-  grep -E 'CONFIG SERVICE TARGETS|CONFIG INIT CASE|CONFIG SENDER CASE|CONFIG BOOT FLAG P-CODE PASS' "$log"
+  if ! grep -Fq "CONFIG RECORD MATRIX PASS variant=$variant scenarios=27 magic=6 non-magic-bytes=18 stored-lengths=3 service=synthetic" "$log"; then
+    cat "$log" >&2
+    echo "config record validity matrix did not report PASS for $variant" >&2
+    return 1
+  fi
+  grep -E 'CONFIG SERVICE TARGETS|CONFIG INIT CASE|CONFIG RECORD MATRIX PASS|CONFIG SENDER CASE|CONFIG BOOT FLAG P-CODE PASS' "$log"
 }
 
 run_variant "$COMMUNITY" community
