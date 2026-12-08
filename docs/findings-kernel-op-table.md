@@ -95,6 +95,20 @@ ids such as `0xf0000`) is the only ABI evidence available.
 
 Machine-readable form: `tools/sim/kernel_ops.py` (`parse_kernel_op_table`).
 
+### SDK wrapper evidence for VM calls (not handler evidence)
+
+The checked-out PD196 SDK's `kernel_interface.h` defines
+`sys_vm_read(a, b, c)` as `sys_op_entry(a, b, c, VM_READ)` and
+`sys_vm_write(a, b)` as `sys_op_entry(a, b, 0, VM_WRITE)`. This confirms the
+SDK-side operation names and positional wrapper ABI, but the header only routes
+calls through the syscall stub; it contains neither operation body nor the
+`0xbfc19bad`/`0xbfc19cbd` implementation. M30 callers use the corresponding
+`buffer, id, length` positions for reads and `buffer, id, 0` for writes. Treat
+this as SDK corroboration, not M30 proof. Source: PD196 repository commit
+`b964feb76a7890a0ee32db188689da3254b724f9`,
+[`kernel_interface.h`](https://github.com/Suber/PD196_ATJ2127/blob/b964feb76a7890a0ee32db188689da3254b724f9/psp_rel/include/kernel_interface.h),
+SHA-256 `a570fe9b0a7fb0b6450126ad5003955e0b2fce845c2f3d150df1087675dab0b1`.
+
 ## Operations 0..3: the AP/codec/image loaders (VERIFIED decompile, ROM helpers INFERENCE)
 
 Bank B0 of `kernel.drv`, read with the repo's `MapSegments.java`/`DumpAt.java`:
