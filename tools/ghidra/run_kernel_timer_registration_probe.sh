@@ -36,9 +36,10 @@ if ! GHIDRA_JAVA_OPTIONS="${GHIDRA_JAVA_OPTIONS:--Duser.home=$WORK/home}" \
   exit 1
 fi
 
-if ! grep -Fq 'KERNEL OP-0x21 REGISTRATION COMPLETE' "$WORK/run.log"; then
+if ! grep -Fq 'KERNEL TIMER CALLBACK REGISTRY COMPLETE' "$WORK/run.log"; then
   cat "$WORK/run.log" >&2
   exit 1
 fi
 
-grep -E 'KERNEL OP-0x21 REGISTRATION' "$WORK/run.log"
+grep -E 'KERNEL OP-0x21 REGISTRATION|KERNEL OP-0x21 ZERO|KERNEL OP-0x22|KERNEL TIMER CALLBACK' \
+  "$WORK/run.log"

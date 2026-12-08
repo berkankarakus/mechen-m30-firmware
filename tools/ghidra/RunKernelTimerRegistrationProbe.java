@@ -13,17 +13,20 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Execute kernel.drv operation 0x21; IRQ and debug-print services are synthetic. */
+/** Execute kernel.drv operations 0x21 and 0x22; external services are synthetic. */
 public class RunKernelTimerRegistrationProbe extends GhidraScript {
     private static final long ENTRY = 0x9254L;
+    private static final long DELETE_ENTRY = 0x92f8L;
     private static final long STOP = 0x700300L;
     private static final long IRQ_SAVE = 0xbfc064b0L;
     private static final long IRQ_RESTORE = 0xbfc064bcL;
     private static final long DEBUG_PRINT = 0xbfc08770L;
+    private static final long ZERO_MEMORY_HELPER = 0xbfc045f4L;
     private static final long TABLE_A = 0x9fc1a9ecL;
     private static final long TABLE_B = 0x00013da0L;
     private static final long STACK = 0x9fc1bf00L;
     private static final long EXPECTED_OP_POINTER = 0x1f0c9255L;
+    private static final long EXPECTED_DELETE_POINTER = 0x1f0c92f9L;
     private static final String KERNEL_SHA256 =
         "58f9d0c62bdbdab7cfeee1c5e65bbe8b88ee962f8eecd3dd0515d1a1056d8bd6";
     private static final int MAX_STEPS = 10000;
@@ -87,14 +90,15 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
         emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
     }
 
-    private long invoke(long callback, int argument, String label) throws Exception {
+    private long invoke(long entry, long argument0, long argument1, String label)
+        throws Exception {
         emulator.writeRegister("sp", STACK);
         emulator.writeRegister("ra", STOP | 1L);
-        emulator.writeRegister("a0", callback);
-        emulator.writeRegister("a1", argument);
+        emulator.writeRegister("a0", argument0);
+        emulator.writeRegister("a1", argument1);
         emulator.writeRegister("a2", 0);
         emulator.writeRegister("a3", 0);
-        emulator.writeRegister("pc", ENTRY);
+        emulator.writeRegister("pc", entry);
         emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
 
         for (int step = 0; step < MAX_STEPS; step++) {
@@ -119,6 +123,18 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
             if (pc == DEBUG_PRINT) {
                 externalCalls.add(String.format("debug-print(%08x)", register("a0")));
                 returnFromExternal(0);
+                continue;
+            }
+
+            if (pc == ZERO_MEMORY_HELPER) {
+                long destination = register("a0");
+                long value = register("a1");
+                long length = register("a2");
+                require(value == 0 && length == 8,
+                    String.format("unexpected clear request: value=%d length=%d", value, length));
+                emulator.writeMemory(address(destination), new byte[(int)length]);
+                externalCalls.add(String.format("zero-memory(%08x,8)", destination));
+                returnFromExternal(destination);
                 continue;
             }
 
@@ -163,6 +179,12 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
             | ((kernel[0x287] & 0xffL) << 24);
         require(operationPointer == EXPECTED_OP_POINTER,
             String.format("op 0x21 table pointer changed: 0x%08x", operationPointer));
+        long deletePointer = (kernel[0x288] & 0xffL)
+            | ((kernel[0x289] & 0xffL) << 8)
+            | ((kernel[0x28a] & 0xffL) << 16)
+            | ((kernel[0x28b] & 0xffL) << 24);
+        require(deletePointer == EXPECTED_DELETE_POINTER,
+            String.format("op 0x22 table pointer changed: 0x%08x", deletePointer));
         require(currentProgram.getMemory().getBlock(address(ENTRY)) != null,
             "kernel bank A3 is not mapped at 0x9000");
     }
@@ -171,7 +193,7 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
         clearTables();
         for (int index = 0; index < 11; index++) {
             long callback = 0x10001001L + index * 0x20L;
-            long result = invoke(callback, 2, "registration-" + index);
+            long result = invoke(ENTRY, callback, 2, "registration-" + index);
             long table = index < 6 ? TABLE_A : TABLE_B;
             int slot = index < 6 ? index : index - 6;
             long slotAddress = table + slot * 8L;
@@ -184,7 +206,7 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
                 String.format("slot %d argument fields mismatch", index));
         }
 
-        long overflow = invoke(0x10002001L, 2, "registration-overflow");
+        long overflow = invoke(ENTRY, 0x10002001L, 2, "registration-overflow");
         require(overflow == 0xffffffffL,
             String.format("full registry returned 0x%08x", overflow));
         require(externalCalls.contains("debug-print(000092c8)"),
@@ -199,8 +221,8 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
 
     private void runZeroArgumentCase() throws Exception {
         clearTables();
-        long firstResult = invoke(0x10003001L, 0, "zero-argument-first");
-        long secondResult = invoke(0x10004001L, 2, "zero-argument-second");
+        long firstResult = invoke(ENTRY, 0x10003001L, 0, "zero-argument-first");
+        long secondResult = invoke(ENTRY, 0x10004001L, 2, "zero-argument-second");
 
         require(firstResult == 0 && secondResult == 0,
             "zero argument did not leave the first slot eligible for reuse");
@@ -214,6 +236,79 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
 
         println("KERNEL OP-0x21 ZERO-ARGUMENT PASS first-slot-reused=true "
             + "callback-overwritten=true argument-zero-is-empty-marker=true");
+    }
+
+    private void runDeletionMatrix() throws Exception {
+        clearTables();
+        for (int index = 0; index < 11; index++) {
+            long callback = 0x10005001L + index * 0x20L;
+            long result = invoke(ENTRY, callback, 2, "delete-setup-" + index);
+            require(result == index,
+                String.format("delete setup registration %d returned 0x%08x", index, result));
+        }
+
+        int initialIrqSaveCount = countCalls("irq-save");
+        int initialIrqRestoreCount = countCalls("irq-restore(00001234)");
+        for (int index = 0; index < 11; index++) {
+            long table = index < 6 ? TABLE_A : TABLE_B;
+            int slot = index < 6 ? index : index - 6;
+            long slotAddress = table + slot * 8L;
+            long result = invoke(DELETE_ENTRY, index, 0, "delete-" + index);
+
+            require(result == 0,
+                String.format("delete %d returned 0x%08x", index, result));
+            require(readWord(slotAddress) == 0
+                    && readHalf(slotAddress + 4) == 0
+                    && readHalf(slotAddress + 6) == 0,
+                String.format("delete %d did not clear its complete slot", index));
+
+            for (int checkedIndex = 0; checkedIndex < 11; checkedIndex++) {
+                long checkedTable = checkedIndex < 6 ? TABLE_A : TABLE_B;
+                int checkedSlot = checkedIndex < 6 ? checkedIndex : checkedIndex - 6;
+                long checkedAddress = checkedTable + checkedSlot * 8L;
+                if (checkedIndex <= index) {
+                    require(readWord(checkedAddress) == 0
+                            && readHalf(checkedAddress + 4) == 0
+                            && readHalf(checkedAddress + 6) == 0,
+                        String.format("delete %d left slot %d populated", index, checkedIndex));
+                }
+                else {
+                    long expectedCallback = 0x10005001L + checkedIndex * 0x20L;
+                    require(readWord(checkedAddress) == expectedCallback
+                            && readHalf(checkedAddress + 4) == 2
+                            && readHalf(checkedAddress + 6) == 2,
+                        String.format("delete %d changed unrelated slot %d", index, checkedIndex));
+                }
+            }
+        }
+
+        require(countCalls("irq-save") - initialIrqSaveCount == 11
+                && countCalls("irq-restore(00001234)") - initialIrqRestoreCount == 11,
+            "delete operations did not save and restore IRQ state once per valid index");
+        require(externalCalls.stream().filter(call -> call.startsWith("zero-memory(")).count() == 11,
+            "delete operations did not clear exactly one record per valid index");
+
+        long debugPrintCount = externalCalls.stream()
+            .filter(call -> call.startsWith("debug-print("))
+            .count();
+        int irqSaveCount = countCalls("irq-save");
+        long zeroMemoryCount = externalCalls.stream()
+            .filter(call -> call.startsWith("zero-memory("))
+            .count();
+        long invalidResult = invoke(DELETE_ENTRY, 11, 0, "delete-out-of-range");
+        require(invalidResult == 0xffffffffL,
+            String.format("out-of-range delete returned 0x%08x", invalidResult));
+        require(externalCalls.stream().filter(call -> call.startsWith("debug-print("))
+                    .count() == debugPrintCount + 1,
+            "out-of-range delete did not reach the debug-print service");
+        require(countCalls("irq-save") == irqSaveCount
+                && externalCalls.stream().filter(call -> call.startsWith("zero-memory("))
+                    .count() == zeroMemoryCount,
+            "out-of-range delete touched a slot or entered the IRQ-protected path");
+
+        println("KERNEL OP-0x22 DELETION PASS slots=11 cleared-individually=true "
+            + "out-of-range=ffffffff irq=synthetic zero-memory=synthetic "
+            + "debug-print=synthetic");
     }
 
     @Override
@@ -238,13 +333,15 @@ public class RunKernelTimerRegistrationProbe extends GhidraScript {
             });
             runRegistrationMatrix();
             runZeroArgumentCase();
+            runDeletionMatrix();
         }
         finally {
             emulator.dispose();
         }
 
-        println("KERNEL OP-0x21 REGISTRATION COMPLETE real-code=mips16 "
+        println("KERNEL TIMER CALLBACK REGISTRY COMPLETE real-code=mips16 "
             + "kernel-sha256=" + KERNEL_SHA256
-            + " callback-invocation=not-tested irq-and-debug-services=synthetic");
+            + " op-0x22-delete=verified callback-invocation=not-tested "
+            + "irq-and-debug-services=synthetic");
     }
 }

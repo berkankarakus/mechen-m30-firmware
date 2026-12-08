@@ -581,11 +581,24 @@ table resolves it to bank A3, file offset `0x1654`, window address `0x9255`
   and returns `0xffffffff`. With `a1=0`, a following registration reuses and
   overwrites the same first entry; therefore zero is the observed empty-slot
   marker.
+- **VERIFIED, M30 code and hash-pinned MIPS16 p-code:** operation `0x22` at
+  bank-A3 entry `0x92f8` clears the complete selected 8-byte record and returns
+  zero for indices `0..10`. Index `11` reaches the debug-print boundary and
+  returns `0xffffffff`. The expanded
+  `tools/ghidra/run_kernel_timer_registration_probe.sh` runs both operations;
+  IRQ save/restore and debug print remain synthetic.
+- **VERIFIED, static decompile:** `FUN_bfc084ec` walks five 8-byte records at
+  `0x13da0`. For each record with nonzero `+4`, it decrements `+6`; when that
+  reaches zero it reloads `+6` from `+4` and calls the function pointer at
+  `+0`. This is a consumer of the low-address five-entry table. The six-entry
+  table at `0x9fc1a9ec` has no consumer identified in this pass.
 - **INFERENCE:** the PD196 kernel enum names index `0x21` `SET_IRQ_TIMER1`.
   This is naming support from another firmware, not an M30 semantic proof.
-- **UNKNOWN:** whether the registered callback is later invoked, by which event,
-  and what the duplicated `a1` fields mean beyond their observed storage.
-  The probe stubs IRQ save/restore and debug print; it never invokes a callback.
+- **UNKNOWN:** which runtime event calls `FUN_bfc084ec`, what the five-entry
+  countdown units represent, who consumes the six-entry table, and what the
+  duplicated `a1` fields mean beyond their observed storage. The probe does
+  not execute the table consumer. The IRQ save/restore and debug-print
+  services are synthetic.
 
 Reproduce with:
 
