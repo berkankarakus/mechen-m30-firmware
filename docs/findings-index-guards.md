@@ -112,6 +112,17 @@ bit only after successful indexing. This proves the boot trigger after the
 0x20000 record becomes invalid, but does not show why an updater would
 invalidate that record.
 
+An additional hash-pinned p-code matrix ran this initializer with 27 synthetic
+record cases for both stock and community `config.ap`. With a successful
+0x14-byte read, the firmware accepts magic `0x55ac`; tested alternative magic
+words are rejected. Changing each byte from `+0x02` through `+0x13` while
+preserving the magic leaves the record valid, so no other field validation was
+observed. A stored 0x13-byte record triggers the invalid-record path in the
+probe, while 0x14- and 0x15-byte records are accepted. The short-record result
+depends on the synthetic persistence service modeling reads shorter than the
+requested length as failures; the actual flash service's length semantics
+remain UNKNOWN. Probe: `tools/ghidra/run_config_boot_flag_probe.sh`.
+
 The same numeric RAM address in `mainmenu.ap` is a different persistent
 record: `(0x9fc155d0, 0x10000, 0x22)`, magic `0x55ab`, used for menu order.
 Different IDs and lengths establish distinct stored records. RAM address
@@ -196,3 +207,71 @@ The driver-side follow-up is bounded in
 exported `card.drv` vector contains block-I/O/control functions, while the
 `cards.drv` probe helpers are only called from that driver's entry/setup
 function. The outer event dispatcher and powered-reinsert route remain open.
+
+### Event codes `0xb0`/`0xb1`/`0xf0`/`0xf1` in `udisk.ap` (static, 2026-12-08)
+
+Input: `analysis/community/fw/udisk.ap`, SHA-256
+`a7c5a1fe9b73601bfad849fc71cff7f5c919b39f740e92d5e1864435f0c1cae4`,
+decompiled with `tools/ghidra/export_local_ap_decomp.sh` (95 functions). Search
+of the decompiles of all 11 community APs for a call with first argument `0xb0`
+or `0xb1`: only `udisk.ap` matches.
+
+* VERIFIED (decompile): the main routine registers `(0, 0xb0, callback, 8)`
+  through a resident function pointer, then loops: it calls `FUN_40014ccc`,
+  polls a resident status call, and breaks when that returns `1` or `2`.
+* VERIFIED (decompile): `FUN_40014ccc` reads one event code from a resident
+  call. Code `0xb1` sets flag A to `1` and flag B to `0`; code `0xb0` sets flag
+  A to `0` and flag B to `1`; code `0xf0` calls `FUN_40014dbc(1)` and `0xf1`
+  calls `FUN_40014dbc(0)`, which stores that value at offset `+0xe` of a RAM
+  block. Neither flag is consumed in this function.
+* INFERENCE: `0xb0`/`0xb1` and `0xf0`/`0xf1` are complementary pairs of a
+  two-state input, consistent with attach/detach. Which physical event they
+  report is UNKNOWN. The producer location is also UNKNOWN; the previously
+  found `key.drv` export slot 6 has not been tied to these codes.
+* VERIFIED (bounded pattern search): the scanned AP decompiles contain no
+  additional call with `0xb0` or `0xb1` as the first literal argument. This
+  does not rule out a producer using a computed argument or another call path,
+  and does not locate the producer in ROM/kernel code.
+
+### Event `0xb0` maps to status `0x861c` in nine APs (static, 2026-12-08)
+
+Input: decompiles of the 11 hash-pinned community APs (same inputs as
+`findings-persistent-record-inventory.md`).
+
+* VERIFIED (decompile): `browser`, `config`, `mainmenu`, `playlist`, `setting`
+  and `upgrade` each contain the same event-mapping shape: for event codes below
+  `0xf3`, code `0xb0` returns status `0x861c`. `udisk` and `usound` produce
+  `0x861c` from the `0x2f0000` flag path (`0x4000 | 0xf0a`, previous section);
+  `music` handles it in `FUN_40614fc0`.
+* VERIFIED (decompile): the `0x861c` handlers call app `10` with an AP-specific
+  parameter: `browser` `(10, 0x41)`, `setting` `(10, 0x4c)`; `music` sends
+  message `0x201` with `{10, 0x42/0x82/0xc2}`. Existing p-code probes already
+  cover the `music` path. Meaning of the parameter values is UNKNOWN.
+* INFERENCE: in the nine observed AP paths, `0xb0` maps to an app-`10` handoff.
+  Its physical source and whether it represents card/USB activity are UNKNOWN;
+  the event producer is also UNKNOWN (ROM/kernel).
+
+Check (2026-12-08): `0xf2` does not share the `0xb0` path. In the `browser.ap`
+event mapper, `0xf2` runs a UI reset sequence (calls with `0x18c3`, messages
+`0x1008` and `0x1007`) and returns `0x8014`; `0x102` returns `0x8015`; `0x103`
+sends message `0x201` with state `0` or `3` and app code `0x10`, then returns
+`0x8015`. Only `0xb0` returns `0x861c`. The `0xb0`/`0xf2` common-source
+hypothesis is not supported at AP level. App ids come from `manager.ap`'s name
+table (VERIFIED earlier): `9` = `mainmenu`, `10` = `playlist`.
+
+Check (2026-12-08): the event mapper `FUN_48bd4600` (file-local address
+`0x48bd4600`) has the same decompiled body, after replacing pool and function
+names, in seven APs: `browser`, `config`, `mainmenu`, `music`, `playlist`,
+`setting` and `upgrade`. It handles codes `0x20`, `0x21`, `0x25`, `0x82`,
+`0x90`, `0x91`, `0xa0`, `0xa1`, `0xb0`, `0xf2`, `0x102`, `0x103`, `0x105`,
+`0x106` and `0x108`. `0x102` returns `0x8015` in the one body checked
+(`browser`). So the `0xb0` to `0x861c` mapping is one shared library function,
+not seven separate implementations (INFERENCE: pool values were not compared).
+`udisk`, `usound`, `manager` and `mengine` do not contain it.
+
+Check (2026-12-08): the first `0x400` bytes at file-local address `0x48bd4600`
+(the event mapper `FUN_48bd4600`) are byte-identical in `browser`, `config`,
+`mainmenu`, `music`, `playlist`, `setting` and `upgrade` (SHA-256 of the
+hex dump matches in all seven, read through `LoadAP.java` and a byte dump
+script). This upgrades the earlier "same decompiled body" note to VERIFIED for
+that range, including its pool words.

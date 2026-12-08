@@ -369,3 +369,84 @@ the message-handler table at file `0x1b14..0x1b60` points `0x311` PLAY at
   table, most likely the resident/ROM message service behind the wrappers
   (UNKNOWN, no ROM). This closes the ROM-less trace of the status block: it can
   only be observed on the device or with the ROM.
+
+### Classification of the nine `0x9fc156cc` literals in `music.ap` (static, 2026-12-08)
+
+Input: `analysis/community/fw/music.ap`, SHA-256
+`662e379602707a9c4b0dcd6b94b591dd77c2b5f7a557fcb03b8c2a5c9b1baac3`, loaded
+with `tools/ghidra/LoadAP.java`, decompiled with `export_local_ap_decomp.sh`
+(819 functions). A byte search of the mapped image finds nine literal-pool words
+equal to `0x9fc156cc`, at `0x400d4e04`, `0x400d507c`, `0x40115300`,
+`0x4015534c`, `0x401952ac`, `0x40495124`, `0x40515374`, `0x40614d9c` and
+`0xbfc168ac`.
+
+* VERIFIED (decompile): none of the nine uses stores to the block directly.
+  Six only read a byte (`+0` or `+2`) in comparisons: the main-loop flag test
+  (`+0 == 4`), the UI-state mapping, and the resident reader at `0xbfc168ac`.
+  The other three read byte `+0`, `+2` or `+3` and also pass the block to the
+  sender described next.
+* VERIFIED (decompile): three uses pass the block address to the resident
+  function pointer `0xbfc164b1` (the `0x32d` sender): pools `0x400d4e14`,
+  `0x400d5080` and `0x40155350` all hold `0xbfc164b1`. At the `0x400d507c` site
+  the code reads `block[0]`, calls the sender, then reads `block[0]` and
+  `block[3]` again.
+* INFERENCE: the call followed by rereads is consistent with a request whose
+  result may be reflected in the block, but it does not establish that the
+  receiver writes the block. No direct writer was found in `music.ap`; the
+  receiver of message `0x32d` remains UNKNOWN. It is not in the MEngine
+  dispatcher and was not found in the scanned AP/AL modules.
+* INFERENCE: `0x9fc156cc` and `0x9fc15418` appear in `music.ap` and
+  `setting.ap`, which are not resident together; they are probably AP-private
+  RAM reused by each AP, not a shared cross-AP block. Unlike `0x9fc1a1c8`
+  (referenced by 11 modules), they have no cross-AP reader/writer pair to find.
+* UNKNOWN: `setting.ap`'s eight uses were not classified.
+
+The decompile is a local, git-excluded artifact; Ghidra pointer resolution is
+decompiler output, not a p-code execution.
+
+Update (2026-12-08, same inputs): `setting.ap` uses `0x9fc156cc` as the base of
+a table of 20-byte (`0x14`) menu-item entries indexed by item number, with
+callback pointers at entry `+0xc` and `+0x10` (pools `0x40c14ebc`,
+`0x40c15058`, `0x40c94d84`, `0x40c950a0`, `0x4879480c`, `0x487d4940`; two more
+pools are fill-call destinations). That is a different structure from the
+`music.ap` status block (byte `+0`, `+2`, `+3`). **VERIFIED (decompile):**
+the same RAM address holds unrelated data in `music.ap` and `setting.ap`, so it
+is AP-private RAM reused by each AP, not a shared block. The earlier
+"INFERENCE" for this is upgraded accordingly.
+
+### Where messages `0x32a`, `0x32c`, `0x32d`, `0x32e` are handled (byte scan, 2026-12-08)
+
+Input: every file in `analysis/community/fw` (`.ap`, `.drv`, `.al`, `.dsp`, `.fnt`
+included). Method: raw byte scan for the MIPS16 extended `li` encoding of each
+id (extend halfword plus a second halfword whose low five bits match) and for
+the id as a 32-bit little-endian word. No decompile and no p-code.
+
+* VERIFIED (bytes): `music.ap` resident code holds extended `li v1` stubs for
+  `0x302` (`0xbfc16460`), `0x32c` (`0xbfc1648c`), `0x32d` (`0xbfc164b8`),
+  `0x32e` (`0xbfc164e4`), `0x32f` (`0xbfc16510`), `0x32a` (`0xbfc1653c`) and
+  `0x316` (`0xbfc165e6`), spaced `0x2c` bytes apart.
+* VERIFIED (bytes): the extended-`li` pattern for `0x32c`, `0x32d`, `0x32e`
+  appears only in `music.ap` at the stub positions, plus once each in
+  `mainmenu.ap` (`0x32d`, `0x32e`) and `setting.ap` (`0x32a`). The `mainmenu.ap`
+  bytes at `0xbfc164b8`/`0xbfc164e4` are different code (checked 2026-12-08), so
+  its resident segment has another layout and those occurrences are not
+  verified stubs. No module has a second occurrence that a dispatcher compare
+  would add. `0x32f` also appears in `mengine.ap`, where the
+  dispatcher handles it. None of the ids `0x32c`, `0x32d`, `0x32e` occurs as a
+  32-bit word in any module.
+* UNKNOWN: this scan found no matching extended-`li` receiver compare or
+  32-bit ID word for `0x32c`, `0x32d`, or `0x32e`. It does not establish that
+  the receiver is absent from community code: a table, transformed value,
+  shared helper, or other non-literal dispatch could evade this byte scan.
+  The earlier MEngine dispatcher check also found no explicit cases, but the
+  receiver location remains UNKNOWN. `0x32a` appears as a 32-bit word once in
+  each of eleven modules; that is probably an unrelated constant and was not
+  traced.
+
+Update (2026-12-08): message `0x32a` is a different shape from `0x32c..0x32e`.
+`setting.ap` `FUN_40154c3c` builds a message record `{0x32a, param}` and sends
+it through a resident call with first argument `0xd`; the `music.ap` resident
+stub `FUN_bfc16534` calls a resident function with `(0, param, 0x32a)`. The
+single 32-bit `0x32a` word in each of the eleven modules is therefore probably
+the literal of that resident stub, not eleven independent users (INFERENCE,
+two instances checked).

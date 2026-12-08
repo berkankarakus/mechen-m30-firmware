@@ -954,3 +954,46 @@ the hidden `usound` path recovered from the firmware. It does lower confidence
 that the retail hardware exposes the required USB device/VBUS wiring; a
 config-only experiment should therefore remain unflashed until a reversible
 USB-enumeration test is available.
+
+### Caller of the `usound.drv` operation-3 format-flag writer (static, 2026-12-08)
+
+Input: `analysis/community/fw/usound.ap`, SHA-256
+`e67af2588eea49bf1f81a588ac252636e3678a756d39013e46605cc16afa96cf`, decompiled
+with `tools/ghidra/export_local_ap_decomp.sh` (87 functions), plus a byte read
+of its header at file `0x100`.
+
+* VERIFIED (decompile): within `usound.ap`, `FUN_40054c00` is the only caller
+  of operation 3 found in the AP's decompile. It reads six configuration items through a resident
+  call and passes each to operation 3: item `0x107` (6 bytes, index 0), `0x108`
+  (6, index 1), `0x10c` (8, index 2), `0x10f` (16, index 3), `0x114` (1,
+  index 4) and `0x115` (1, index 5). Index 5 is the one the setter writes to
+  `0x9fc33e20` (previous section), so the AP itself supplies the 16/24-bit
+  format flag from item `0x115`.
+* VERIFIED (bytes): the AP header at file `0x100` lists three entry points,
+  `0x40014c00`, `0x40054c00` and `0x40094c00`, with the sizes `0xcc`, `0x320` and
+  `0x664` next to them. `FUN_40054c00` is the second entry.
+* INFERENCE: the second entry is a configuration-push step that runs separately
+  from the main entry `0x40094c00`. UNKNOWN: whether the ROM/kernel runs it
+  before USB enumeration, and whether it can run again later. No other AP code
+  calls operation 3, so a later change of the flag (the probe scenario of a flag
+  changed after setup) would require a later call to this entry or to the
+  writer from code outside the inspected `usound.ap` path. Other modules and
+  resident code were not exhaustively searched for operation-3 calls.
+
+Check (2026-12-08): the only place in `usound.ap` that reads configuration items
+`0x107..0x115` is `FUN_40054c00`; the main entry `0x40094c00` and its callees do
+not read item `0x115` (decompile of all 87 functions; the other `0x103..0x106`
+literals are status codes). The AP does not re-push the format flag from its
+main entry.
+
+The p-code probe also forced the ordering `setup → operation 3 updates flag
+0→1 → SET_CONFIGURATION`. The descriptor remained 16-bit with max packet 200,
+while endpoint configuration used 24-bit max packet 800. This confirms the
+firmware state can become internally inconsistent under that order. The probe
+invoked these functions directly and supplied synthetic services; it does not
+show that the device's normal event path produces this order.
+
+Correction (2026-12-08): the AP header of `usound.ap` lists three entry points
+(`0x40014c00`, `0x40054c00`, `0x40094c00`); `playlist`, `music`, `browser`,
+`mainmenu`, `setting` and `config` list four (the fourth is `0x400d4c00`). The
+statement above that `FUN_40054c00` is "the second entry" stays correct.

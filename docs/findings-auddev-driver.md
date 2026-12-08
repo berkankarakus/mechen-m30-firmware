@@ -218,6 +218,35 @@ now applies these exact matches; its tests and the full producer-to-consumer
 p-code runner pass. The copy service remains a synthetic `memcpy` candidate,
 and firmware runtime correction values are not established.
 
+### Signed-halfword gain wrap and factory reachability
+
+`run_auddev_idx18_drc_probe.sh` also executes a boundary case with band gain
+`0x7ff0` and synthetic `+0xc6=0x0020`. The real MIPS16 consumer stores
+`0x8010`, confirming modulo-16-bit addition; interpreted as signed, that word
+is `-32752`. The host model and its boundary test match this result.
+
+This input is not present in the inspected factory configuration. Seventeen
+available `config.bin` copies (twelve dated extracts and five working copies)
+have the same SHA-256, `900f8147…517b6d19`. Their sixteen factory-band gain
+words, in item order `0x86..0x95`, are `[-10, -10, 50, 43, 53, 0, 28, 0,
+40, 26, 15, 40, 60, -80, 20, 43]`; item `0x85` defaults to zero. The DAE
+initializer does not populate correction words `+0xc2..+0xcb`, and the
+invalid-record path clears the structure before initialization, leaving
+`+0xc6` zero on a fresh default path. Config items `0x99..0xa2` initialize the
+separate records around `+0xa2`, not these gain corrections.
+
+The source `config.bin` copies were local firmware extracts, not repository
+files, so the check is reproducible only when a matching input with the stated
+SHA-256 is available. The parser and full decoded band table are recorded in
+[`config-dae-factory` evidence](evidence/config-dae-factory-2026-11-24/README.md).
+The values above make the range conclusion reviewable without implying that
+the binary is checked in.
+
+Therefore the tested wrap is **VERIFIED firmware arithmetic**, but it is not
+reachable from the inspected factory defaults. The range of `+0xc6` in an
+already-valid persisted DAE record, and any later writer to that field, remain
+**UNKNOWN**; this probe does not establish user reachability.
+
 The banked code also references `spk_comp.dat`, a speaker-compensation filter
 asset. Its relation to EQ gain processing and the downstream coefficient or
 DSP path remains unknown. `drv_dac.drv` register writes and the fixed-ROM

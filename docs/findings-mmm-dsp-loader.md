@@ -70,3 +70,17 @@ This closes the immediate “where does the index come from?” gap: it is a
 parser-produced format code, not a UI filename index. The remaining high-value
 trace is the message/parameter path that supplies the DSP EQ/playback block
 after this codec selection.
+
+## Executed format-code cases
+
+`run_mmm_mp_dsp_start_probe.sh` now runs the real MIPS16 selector with decoder
+format codes 3 and 4 at both 48 kHz and 96 kHz. The observed open requests are
+`adWAVH.dsp` for code 3 and `adFLAC.dsp` for code 4 at both rates. The probe
+also retains the processing-DSP selection cases: with processing flag 1, the
+second open request is `adppdrc.dsp` at 48 kHz and `audiopp.dsp` at 96 kHz.
+
+This establishes that the M30 selector reaches the `adFLAC.dsp` open request
+for the 96 kHz context; it does not establish that the DSP loads successfully,
+accepts a 96 kHz stream, or decodes it. The open/fill services and runtime
+context are synthetic. The probe does not parse an actual FLAC header or run
+the DSP payload.

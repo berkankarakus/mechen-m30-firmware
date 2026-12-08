@@ -57,6 +57,18 @@ code remain possible. The scan's other `+0x18/+0x19` candidates use generic
 parameters or pool-resolved bases outside the target settings blocks, so they
 are not attributed to the persistent settings bytes.
 
+### Clarifying the two persistent-record offsets
+
+The preceding `+0x18` unknown concerns the 0x38-byte settings record (id `0`),
+where `+0x18` is the processing-active byte and `+0x19` is the EQ selector.
+These offsets must not be conflated with the 0xf0-byte DAE record (id
+`0xf0000`). In the DAE record, `+0x18/+0x19` are the 16-bit frequency word of
+band 1: the 16-band array starts at `+0x10`, with 8-byte records. The config
+factory copies item `0x87` into that band, the MEngine factory builds the same
+layout, and its EQ builder rewrites the seven active band records in RAM.
+Those code paths do not by themselves prove when the updated DAE image reaches
+persistent storage; the save calls below are whole-record operations.
+
 ### Supplemental scan of the remaining community APs (2026-12-02)
 
 `tools/ghidra/run_persistent_dae_writer_supplement_probe.sh` hash-pins and
