@@ -564,6 +564,35 @@ at or below 48000 Hz, `cfg+0x40` is copied from `dae+0x0c` and cleared above
 48000 Hz, and the 16 bands are copied at every rate. Paths that call ROM
 services or adjust gains raise `NotImplementedError`.
 
+## Kernel operation `0x21` callback registry
+
+Input: community `kernel.drv`, SHA-256
+`58f9d0c62bdbdab7cfeee1c5e65bbe8b88ee962f8eecd3dd0515d1a1056d8bd6`.
+The operation table entry at file offset `0x284` is `0x1f0c9255`; the bank
+table resolves it to bank A3, file offset `0x1654`, window address `0x9255`
+(MIPS16-tagged). Its body is at `0x9254`.
+
+- **VERIFIED, M30 code and hash-pinned MIPS16 p-code:**
+  `tools/ghidra/run_kernel_timer_registration_probe.sh` executes the body. It
+  searches six 8-byte entries at `0x9fc1a9ec`, then five at `0x13da0`. On the
+  first entry whose halfword at `+4` is zero, it stores `a0` at `+0`, copies
+  `a1` to both `+4` and `+6`, calls IRQ restore, and returns the slot index
+  `0..10`. If all entries have nonzero `+4`, it calls the debug-print helper
+  and returns `0xffffffff`. With `a1=0`, a following registration reuses and
+  overwrites the same first entry; therefore zero is the observed empty-slot
+  marker.
+- **INFERENCE:** the PD196 kernel enum names index `0x21` `SET_IRQ_TIMER1`.
+  This is naming support from another firmware, not an M30 semantic proof.
+- **UNKNOWN:** whether the registered callback is later invoked, by which event,
+  and what the duplicated `a1` fields mean beyond their observed storage.
+  The probe stubs IRQ save/restore and debug print; it never invokes a callback.
+
+Reproduce with:
+
+```sh
+bash tools/ghidra/run_kernel_timer_registration_probe.sh
+```
+
 ## Reproduction
 
 ```sh
