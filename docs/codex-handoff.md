@@ -590,6 +590,17 @@ Yeni bir davranış ancak şu sırayla eklenir:
 - [`corpus-downloads.md`](corpus-downloads.md): dated Drive folder URLs,
   hashes, download verification, and extraction boundary.
 - [`../tools/rom/README.md`](../tools/rom/README.md)
+- [`findings-config-item-inventory.md`](findings-config-item-inventory.md),
+  [`findings-sty-string-table.md`](findings-sty-string-table.md) and
+  [`findings-mcg-menu-trees.md`](findings-mcg-menu-trees.md): config items,
+  settings fields, `.sty` string tables and menu trees (2026-12-08).
+- [`findings-udisk-driver.md`](findings-udisk-driver.md) and
+  [`findings-wd-ctl-register-writes.md`](findings-wd-ctl-register-writes.md):
+  USB mass-storage driver overview and the `0xc012001c` restart writes.
+- [`option5-readiness-checklist.md`](option5-readiness-checklist.md) and
+  [`findings-release-note-diffs.md`](findings-release-note-diffs.md): deferred
+  device-side ROM readout gates (with the MIPS16 assembler round-trip result)
+  and the release-note evidence, including the volume-limit field mapping.
 
 ## Değişmez kurallar
 
