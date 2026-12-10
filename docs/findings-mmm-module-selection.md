@@ -63,3 +63,75 @@ PY
 ```
 
 The scan covers exact, case-sensitive ASCII lowercase names and uppercase space-padded DOS names in regular files directly under each extracted `fw/` tree. It does not cover other case patterns, encoded/computed strings, package records outside `fw/`, ROM, dynamic dispatch, or live execution. The file contents were read through `analysis/{stock,community}/fw` symlinks; neither tree was modified.
+
+## `adhifi.al` is native MIPS32 code (2026-12-08)
+
+VERIFIED bytes: `adhifi.al` (7,680 bytes) has the same 0x44-byte header layout as the other `.al` modules. Its first segment (file 0x400, size 0xd44, address `0xbfc27000`) holds ordinary little-endian MIPS32 instructions (`jr ra; clear v0` at the first word, then `addiu sp,sp,-0x40`, register saves). It is not MIPS16, which is why the standard `LoadAP.java` run reports one function and bad instruction data. The second segment (file 0x1144, size 0x330, address `0x9fc28c00`) is a table of pointers into the first segment plus data; the entry field is `0xbfc27bdc`.
+
+Decompile of the first real function, `FUN_bfc27008(handle, out)` (MIPS32 mapping with `FlatLoad32.java`, then `DumpAt.java`): a file-feeding step for a decoder.
+
+- It reads the source in 0x200-byte sectors (one or four per call) through a function pointer stored at the start of the handle structure, into a ring buffer (`0x9fc09f88` base, `0x9fc09f90` index, size at `0xbfc27d44`).
+- After each successful read it calls a fixed routine at `0x700281a0` with the handle (outside this module; not resolved).
+- It updates a position counter in the handle (`+0x34`, compared with `+0x0`) and fills an output record (`out[0..0xd]`) with position, time and two 32-bit status words.
+- It clears bit 5 of `0xc005001c` when a seek is pending (and arms a target at position + 1000), and when the playing state is 3 and the position is within 1000 of the end (`handle+0x64`). It sets bit 5 again when the position passes the target. The same register is written by `aud_dev.drv` operation 4 (see [aud_dev findings](findings-auddev-driver.md)).
+
+INFERENCE: bit 5 of `0xc005001c` is an output gate (mute) around seeks and the end of a track; 1000 is probably milliseconds. Not verified; no ROM or device trace.
+
+Consequence for the rest of the corpus: native MIPS32 segments exist in `.al` modules, so earlier "bad instruction data" results for `.al` files may hide MIPS32 code. The other `.al` modules were decompiled as MIPS16 and their MIPS16 functions are valid (p-code probes passed); only `adhifi.al` has been checked for this so far.
+
+Scan result (VERIFIED counts): aligned MIPS32 `jr ra` words (`08 00 e0 03`) occur more than twice in only three members: `adhifi.al` (14, no MIPS16 `jrc ra`), `ker_init.bin` (7, with 19 MIPS16 returns) and `upgrade.ap` (35, with 164 MIPS16 returns). `adhifi.al` is therefore the only module that is purely MIPS32. Remaining functions in its first segment are not yet decompiled.
+
+### `adhifi.al` banked code at `0x70028000`: MP3/AAC frame scanner (2026-12-08)
+
+VERIFIED bytes: the second header table of `adhifi.al` (header `0x100`) holds one bank entry: file `0x1300`, window address `0x70028000`, size `0x928` (the `0x70028000` word is the only `0x7002xxxx` pool word in this module; the call `0x700281a0` from `FUN_bfc27008` lands in this bank). The bank is MIPS32 code. Mapped with `FlatLoad32.java` (base `0x70026d00`, offset `0x1300`, size `0x928`) and decompiled with `DumpAt.java`; two functions start at `0x700281a0` and `0x700283d0`.
+
+`FUN_700281a0(handle)` scans a buffer byte by byte for frame headers:
+
+- Mode flag `0x9fc28c14 == 1`: a header is `0xff`, then `(byte1 & 0xf6) == 0xf0` (a 12-bit sync with layer bits zero), and the frame length is `((byte3 & 3) << 11) | (byte4 << 3) | (byte5 >> 5)`. This is the ADTS (AAC) header layout.
+- Mode flag `0x9fc28c18 == 1`: the 24 bits after `0xff` are kept in `0x9fc28e4c` and masked with `0xfe0c03` to compare each header with the first one seen (`0x9fc28f1c`). The mask keeps the version/layer/protection bits and the sampling-rate bits, so this is consistent with an MPEG audio (MP3) header check. The frame length comes from a call to `0x70028000` (INFERENCE: MPEG frame-length helper; not decompiled here).
+- For each accepted header it stores the offset (`+0x88/+0x94`), the length (`+0x8c/+0x98`) and increments a frame counter (`+0x90`).
+
+`FUN_700283d0(handle, request)` converts the frame counter to a time with `frames * handle[+0xa8] >> 12` (stored at `+0x30`), compares it with a requested time at `request+0x2c`, seeks the file through the handle's function table and rescans sector by sector until the requested time is reached. This is consistent with a time-seek by frame scanning, used for files without a seek table (INFERENCE).
+
+VERIFIED/INFERENCE split: the header byte tests and field arithmetic are directly visible in the decompile; calling the code "AAC (ADTS)" and "MP3" follows from those standard layouts and is INFERENCE. Not exercised in p-code. Nothing in this bank touches DSP registers or the DSP image.
+
+### `adhifi.al` command entry and a MIPS-to-DSP address conversion (2026-12-08)
+
+Decompile of the remaining first-segment functions (`FUN_bfc27428`, `FUN_bfc275cc`, `FUN_bfc277ac`; `DumpAt.java`).
+
+`FUN_bfc277ac(handle, command, arg)` is the module's command dispatcher (VERIFIED switch):
+
+| command | action (VERIFIED from decompile) |
+|---|---|
+| 0 | open: `FUN_bfc275cc` copies fields of the argument structure into module state at `0x9fc28e58`; format code `*arg == 7` with `arg[9] == 1` selects the ADTS-style scan, `*arg == 1` selects the MPEG-style scan; returns a pointer to the state or `0xfffffffd` |
+| 1 | `func_0xbfc27778(handle)` (not decompiled) |
+| 3 | re-arm after seek: sets bit 5 of `0xc005001c`, runs a pending scan seek (`0x700283d0`), reloads position fields |
+| 4 | `func_0xbfc27000` (returns 0 immediately) |
+| 5 | seek to a requested time (negative means from the end; within 10000 of the end sets a flag); runs the frame scan |
+| 9 | start: `FUN_bfc27428` sets up the ring buffer, then calls the feeder `FUN_bfc27008` |
+| 0xa | feeder `FUN_bfc27008` |
+| 0xb | set ring buffer: base = `arg & 0xfffff`, length in 0x200-byte sectors = `arg >> 20` |
+
+The command numbers belong to this module's own interface; they are not the kernel op table and not the `mmm_mp.al` 0x19/0x1c commands.
+
+VERIFIED in `FUN_bfc27428`: with the ring buffer enabled it stores the CPU pointer `base | 0x9fc00000` at `0x9fc09f88` and a second value `(base - 0x20000) / 2 + 0x20000` at `0x9fc09fa8`. The second value is the same buffer expressed in a halved address space that starts at `0x20000`.
+
+INFERENCE: this is the MIPS-to-DSP address conversion: a CPU address `0x9fc00000 + X` with `X >= 0x20000` appears to the DSP as unit address `0x20000 + (X - 0x20000) / 2`, which matches the measured fact that DSP unit addresses are two bytes wide from base `0x20000` (see [DSP members](findings-dsp-members.md)). If the same halving applies below `0x20000`, the `coeffi.bin` window `0x9fc0e000`/`0x9fc0f000` would be DSP units `0x7000`/`0x7800`; the earlier count (26 and 22 halfwords) was not conclusive. UNKNOWN whether the window is mapped below `0x20000` at all, and what `0x9fc09fa8` is passed to (the DSP side of the buffer hand-off is not in this module).
+
+Pool-word scan (VERIFIED counts): words in `0x9fc09f80..0x9fc09fbf` appear as literals in `adhifi.al` (1), `mmm_bp.al` (13), `mmm_id.al` (2), `mmm_mp.al` (8), `mmm_mr.al` (11) and `mmm_pp.al` (10), always as the pair `0x9fc09f80` / `0x9fc09fa0`. So every codec-side module uses the same shared state block at `0x9fc09f80` (ring buffer base, index, counters; field `+0x28` is the converted value `0x9fc09fa8`). Where the DSP-side hand-off reads `+0x28` is UNKNOWN: the matching literals sit in banked `mmm_*` code (`0x68xxxxxx`), which has not been decompiled with resolved globals.
+
+### Shared block `0x9fc09f80..0x9fc09fc0` is cleared before the DSP start (2026-12-08)
+
+VERIFIED: in `mmm_mp.al` `FUN_68312d00` (the DSP start sequence), the first two calls take the literals at file `0x5808` (`0x9fc09f80`) and `0x5810` (`0x9fc09fa0`) with length `0x20` each, so the two 0x20-byte blocks are initialised (cleared, INFERENCE from the call shape and the `0x20` length argument) before the two DSP images are opened and before `0xc0000008 = 0x4800`. The same two literals appear in the other `mmm_*` modules and in `adhifi.al`, which writes ring-buffer base, index, size and the halved DSP-unit copy (`+0x28`) into the same area (see above).
+
+INFERENCE: the 64-byte area `0x9fc09f80..0x9fc09fc0` is the parameter block shared with the DSP (ring buffer descriptor and counters), and DSP unit addresses for it follow the halved mapping. Not verified: no DSP-side access to it has been identified, since the DSP instruction set is unknown.
+
+### `FUN_70028000` is the MPEG audio frame-length computation (2026-12-09, tested)
+
+The helper that `FUN_700281a0` calls for the MPEG-style mode was decompiled (`FlatLoad32.java` base `0x70026d00`, offset `0x1300`, size `0x928`; `DumpAt.java` at `0x70028000`). Its argument is the 24 bits after the `0xff` sync byte (`byte1 << 16 | byte2 << 8 | byte3`). VERIFIED from the decompile:
+
+- bits 19-20 select the MPEG version (`3 - value`, with 0 mapped to 2.5), bits 17-18 select the layer (`4 - value`), bits 12-15 index a halfword bitrate table, bits 10-11 index a halfword sampling-rate table (shifted right by the version), bit 9 is the padding bit;
+- it stores the samples per frame at `0x9fc28e30`: `0x180` (384) for layer 1, `0x480` (1152) for layers 2 and 3, and `0x240` (576) for layer 3 with a low-sampling-frequency version;
+- the frame length is `((bitrate * 12000 / rate) + padding) * 4` for layer 1, `bitrate * 144000 / rate + padding` for layer 2 (`0x23280` = 144000), and for layer 3 the same value, halved for the low-sampling-frequency versions.
+
+This confirms the earlier INFERENCE that the `0x9fc28c18` mode is an MPEG audio (MP3) frame scanner; the formula is the standard one. A second table pointer (`0x403d841c`-relative far pointer into another bank) holds the rate and bitrate tables; the values were not extracted. Not run in p-code.
