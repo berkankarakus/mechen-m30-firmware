@@ -9,6 +9,7 @@ flash, reboot, or successful-update event.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
@@ -17,6 +18,34 @@ from typing import Any
 OPTION_COUNT = 5
 ENTRY_SELECTORS = (0x10, 0x33, 0x4A)
 FAILURE_SELECTORS = (0x11, 0x34)
+SEARCH_STEP_BYTES = 0x20
+MAX_SCAN_LIMIT = 0xFFFFFFE0
+
+
+def scan_upgrade_candidate_offsets(
+    scan_limit: int,
+    candidate_bias: int,
+    validate_candidate: Callable[[int], int],
+) -> int | None:
+    """Model upgrade.ap's local scan loop without modeling its external validator.
+
+    The AP advances by 0x20 while the loop counter is below ``scan_limit``.
+    Each validator result is supplied by the caller; the real acceptance rule
+    behind that indirect call remains unresolved.
+    """
+    if scan_limit < 0 or scan_limit > MAX_SCAN_LIMIT:
+        raise ValueError("scan_limit must not exceed the safe 32-bit scan limit")
+
+    candidate_bias &= 0xFF
+    cursor = 0
+    while cursor < scan_limit:
+        candidate_offset = (candidate_bias + cursor) & 0xFFFFFFFF
+        if validate_candidate(candidate_offset) == 0:
+            return candidate_offset
+
+        cursor += SEARCH_STEP_BYTES
+
+    return None
 
 
 class UpgradePhase(str, Enum):
