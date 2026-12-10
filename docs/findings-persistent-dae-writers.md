@@ -123,3 +123,7 @@ aligned `kernel.drv` match at `0x1f4c` is in bank A7 (window address `0x924c`)
 and has no Ghidra reference in the mapped resident segment and A7 bank; its
 meaning remains **UNKNOWN**. These are bounded xref checks, not proof that no
 other driver code can write the DAE record.
+
+### Selector values now have names (static, 2026-12-10)
+
+The selector written to `+0x19` of the per-applet play-state structure (`music.ap` `0x9fc156f4`, `mainmenu.ap` `0x9fc155f4`) is the EQ preset index. VERIFIED by the string resolution in [findings-now-playing-layout.md](findings-now-playing-layout.md#metadata-table-values-are-eq-preset-names-static-2026-12-10): `0` Off, `1` Rock, `2` Pop, `3` Soft, `4` Jazz, `5` Classical, `6` Techno, `7` Custom, the same order as the `mainmenu.sty` EQ labels. So the seven `music.ap` writers `FUN_403d4cec .. FUN_403d4df4` set Off..Techno, `FUN_403d4c1c` dispatches on the selector through a jump table (values `>= 7` take an error return `0x8202`, so `music.ap` itself has no handler for selector `7`, Custom), and the `mainmenu.ap` write of `7` is the Custom case. INFERENCE for the last remark: Custom is handled by the `mainmenu.ap`/framework path (`dae_cfg` custom table) and not by the `music.ap` jump table.

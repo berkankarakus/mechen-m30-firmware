@@ -117,3 +117,17 @@ rendering code but does not decode localized names or assign user-facing
 meaning to node IDs. Adding a new menu node or changing a style group is not
 yet safe: it would require proving the corresponding AP lookup and preserving
 the fixed member size/checksum contract.
+
+## `setting.mcg` nodes versus the `setting.ap` menu table (static, 2026-12-10)
+
+Method: `tools/emu/ui_resources.py` `McgTree` over the community `setting.mcg` (119 nodes, node ids `0..232`, names in GBK with a Chinese gloss) compared with the 24-entry `setting.ap` menu table at file `0x7440` ([findings-sty-string-table.md](findings-sty-string-table.md#settingap-menu-entries-resolved-against-settingsty-static-2026-12-10)).
+
+* VERIFIED: the table's own node numbers (`0x65..0x7c`, the byte above the flag in the fourth word) are **not** `setting.mcg` node ids; the mcg ids in that range do not exist (`0x6a`, `0x6c`, `0x6d` etc. are not in the id list), so they are handler-slot numbers.
+* VERIFIED: the labels do pair with mcg nodes by meaning, with the English `setting.sty` string and the Chinese mcg name agreeing: Default volume = `35` 开机音量, Memory = `37` 记忆, Custom = `38` 自定义, The line level = `106` 线路电平, Volume synchronization = `137` 音量同步, `-6db` = `107`, `0db` = `108`, Repeat Folder = `74` 目录重复, 60 seconds = `168` 60 秒钟, Update Playlist = `47` 更新歌曲库, Auto upgrade = `15` 自动升级, Off timer = `9` 定时关机 with "Set off timer…" = `25`, power-save off = `63`, "Set power-save off timer…" = `64`.
+* VERIFIED: **no mcg node exists for Key tone, Disable/Enable autorun or Car mode** in any of the twelve dated `setting.mcg` files (searched GBK names for 按键, 车, 自动运行, 自启: zero hits in all twelve; node counts 70, 71, 73, 74 and 119 in the community build). The strings, the On/Off handlers (`0x40214d69`, `0x40214d8d` for key tone) and the settings item `0xde` exist in `setting.ap`, but no tree node reaches them.
+* INFERENCE: these items are either not user-visible on this firmware (vestigial or SDK-inherited), or reached by a route other than the mcg tree. UNKNOWN which; the device would show it (an Off timer, Car mode or Key tone entry in Settings would settle it, an observation only).
+
+### Reachability of the Key tone / autorun / Car mode entries (static, 2026-12-10)
+
+* VERIFIED: the five-word menu table at `setting.ap` file `0x7440` lies inside the bank loaded from file `0x6c00` to `0x40314c00` (size `0xa1c`), i.e. at window address `0x40315440`. No 32-bit literal in the whole `setting.ap` file points into `0x40314e00..0x40315600`, and no code in the decompile indexes it with a bank-local pool pointer; the setting-object accesses with stride `0x14` (`index * 0x14 + pool`) found in the decompile resolve to `0x9fc156cc` (the separate 0x14-byte applet RAM array), not to this table.
+* INFERENCE: the table is consumed by the resident menu/UI service, which receives it (or its address) by a path that is not visible in the AP's literal pools, so the AP-side code cannot show whether the key tone, autorun and car-mode rows are displayed. Together with the missing mcg nodes (previous section) the static answer stays UNKNOWN; reading the device menu (is there a "Key tone" row under Settings?) is the discriminating observation.

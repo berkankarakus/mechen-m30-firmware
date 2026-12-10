@@ -222,3 +222,31 @@ album", `0x2c` "...all tracks", `0x2d` "...this artist" and `0x2e` "...this genr
   power cycle (compare the reported device observation for `0x70000` in
   `findings-persistent-record-inventory.md`). The exact meaning of the helper's
   output block was not read.
+
+### Direct index lookup, partial evidence (static, 2026-12-10)
+
+Partial answer to the "whether the code looks strings up by this index directly" item above. VERIFIED for `music.ap`: the eight-value table at `0x4015535c` (read by `FUN_40154ddc`) holds ids that resolve, as direct indices into the English table of `music.sty` plus bit 15 for `common.sty`, to the EQ preset names Off, Rock, Pop, Soft, Jazz, Classical, Techno and Custom, in the same order as the `mainmenu.sty` EQ labels (details in [findings-now-playing-layout.md](findings-now-playing-layout.md#metadata-table-values-are-eq-preset-names-static-2026-12-10)); the `2024-04-24` image, whose `music.sty` has one more string, carries shifted ids (`0x4f`, `0x5e`) for Rock and Techno. A table whose values follow the insertion of a string shows that the ids are the table indices, not independent keys. INFERENCE: the consumer looks strings up by entry index in the language table selected by the language byte `+0xe`; the lookup routine itself (resident UI service) is not decompiled, so this is not proven. The `setting.ap` constants were still not matched in this pass.
+
+### `setting.ap` menu entries resolved against `setting.sty` (static, 2026-12-10)
+
+Method: `setting.ap` file `0x7440` holds 24 five-word entries `[handler][0][draw 0x40154c01][node id << 8 | flag][string pair]`, where the string pair packs two string ids (low and high halfword; bit 15 = `common.sty`). Each id was used as a direct index into the English table of `setting.sty` (language directory at `0x400`, 221 strings) or `common.sty` (directory at `0xce0`, 48 strings), language index 2. VERIFIED results (node id, handler, string pair):
+
+| node | handler | English strings |
+| ---: | ---: | --- |
+| `0x66` | `0x40255219` | "Disable" / "Disable autorun" |
+| `0x67` | `0x4025525d` | "Enable" / "Enable autorun" |
+| `0x68` | `0x40255279` | "Key tone" |
+| `0x69` | `0x40214c71` | `common` "On" / (Chinese `0xbe`) |
+| `0x6a` | `0x40214d69` | `common` "Off" / (Chinese key-tone-off string) |
+| `0x6b` | `0x40214d8d` | "Auto upgrade" |
+| `0x6c` | `0x40294cf9` | "Default volume" |
+| `0x6d`, `0x6e` | `0x402d4c01`, `0x402d4c45` | "Memory", "Custom" |
+| `0x6f` | `0x402d4c61` | `common` "Update Playlist" |
+| `0x70`, `0x71` | `0x402d4ce1`, `0x402d4cf1` | "The line level", "Volume synchronization" |
+| `0x72`, `0x73` | `0x402d4d4d`, `0x402d4d75` | "-6db", "0db" |
+| `0x74`..`0x76` | `0x402d4d9d`, `0x40194e85`, `0x40194cf9` | "Off timer", `common` "Off" / Chinese power-save-off, "Set off timer…" |
+| `0x77`..`0x79` | `0x40194d59`, `0x40214cc5`, `0x40214d41` | "Car mode", `common` "Off" / "car mode off", `common` "On" / "car mode on" |
+| `0x7a` | `0x40214d19` | "Repeat Folder" |
+| `0x7b` | `0x4015511d` | "60 seconds" |
+
+Every id lands on a label that fits its menu role (key tone, autorun, line level, volume synchronization, off timer, car mode), and the key-tone On/Off nodes `0x69`/`0x6a` match the settings item `0xde` finding in [findings-eq-usound.md](findings-eq-usound.md). This turns the previous "UNKNOWN: setting.ap constants not matched" into VERIFIED for these 24 entries (direct index lookup, English table). Whether the resident UI service indexes the table exactly this way at runtime stays INFERENCE. UNKNOWN: entry `0x65` (empty pair) and `0x7c` (empty pair), and the entry node-id to `setting.mcg` node mapping.

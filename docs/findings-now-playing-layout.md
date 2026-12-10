@@ -400,3 +400,30 @@ metadata-glyph PicBoxes as well. Those four calls use operation `0x02` with
 `a1=0`, unlike the stateful controls that carry the secondary payload pointer.
 The `0x2005` text style remains a separate opaque dispatcher style; it is not
 being equated with a `music.sty` TextBox index.
+
+## Metadata-table values are EQ preset names (static, 2026-12-10)
+
+Resolves the open question above and replaces the PD196 SDK reading (a different build, only a hint). Method: the RU3 `music.sty` language directory (16-byte entries `[table_offset, table_size, version=1, string_count, language_index, 0]`, directory at file `0x680` in the current build, 107 strings, 20 languages) points at tables of `[offset, length]` pairs into UTF-16LE text; English is language index 2, the same index used by `tools/emu/eq_binary_probe.py` for `mainmenu.sty`. A high bit in the table value (`0x8027`) selects `common.sty` (48 strings), whose directory is at `0xce0`.
+
+VERIFIED: the eight standard table values resolve, in the English table of the community `music.sty` / `common.sty`, to:
+
+| table index | value | string |
+| ---: | ---: | --- |
+| 0 | `0x8027` | `common.sty` string `0x27` = "Off" |
+| 1 | `0x004e` | "Rock" |
+| 2 | `0x0024` | "Pop" |
+| 3 | `0x0026` | "Soft" |
+| 4 | `0x0028` | "Jazz" |
+| 5 | `0x0017` | "Classical" |
+| 6 | `0x005d` | "Techno" |
+| 7 | `0x001a` | "Custom" |
+
+This is exactly the eight-entry EQ selector order that `mainmenu.sty` gives (`Off, Rock, Pop, Soft, Jazz, Classical, Techno, Custom`, read by `eq_binary_probe.py`). So `state + 0x19` in the now-playing metadata branch is the **EQ preset index** and the payload's first halfword is the string ID of the preset name shown on screen. The PD196 symbol names in the table above (`S_GENRE`, `S_SET_MENU`, ...) are therefore wrong for M30; only the "string ID" reading survived.
+
+VERIFIED revision boundary: the `2024-04-24` `music.sty` has 108 strings (one inserted before `0x4e`): English `0x4e` = "Repeat 1 stop", `0x4f` = "Rock", `0x5e` = "Techno" (the language directory there has 28 entries at `0x690`, not the 20 at `0x680` of the other builds). This explains why that revision's table holds `0x004f` and `0x005e` in indices 1 and 6, and confirms that the table values track the string table, not fixed numbers. The host model can label the entries by name; the remaining unknown is which field of the state the `+0x0e` halfword (copied to `a0 + 0x12`) is, and whether the display shows the label text or a selector icon.
+
+### The `+0x0e` halfword is the language index (static, 2026-12-10)
+
+Answers the open question at the end of the previous section. [findings-config-item-inventory.md](findings-config-item-inventory.md) already shows (VERIFIED decompile) that byte `+0xe` of the play-state structure is the user language (default 2 = English, value-to-language mapping in `findings-sty-string-table.md`), and that `FUN_40154ddc` copies it into a message. The metadata payload is therefore `[string id from the EQ table][language index]`, i.e. exactly the key pair needed to look the preset name up in the language-indexed RU3 string tables described above. No other byte of the payload is needed to name the label. INFERENCE: the UI consumer resolves the pair to the preset name text and draws it as the EQ label; the draw itself (font, position) stays UNKNOWN. This replaces the "UNKNOWN: which field the `+0x0e` halfword is" remark.
+
+Consistency check (2026-12-10): [findings-sty-string-ids.md](findings-sty-string-ids.md) lists `0x4e` = Rock and `0x24` = Pop for the music resource, and [findings-sty-string-table.md](findings-sty-string-table.md) records bit 15 (`0x8027`) as a `common.sty` Off/On string; both agree with the table above. No conflict found.

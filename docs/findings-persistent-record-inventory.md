@@ -490,3 +490,13 @@ Same inputs and method as above (decompile of `setting.ap`).
   first argument (`0` for the first drive, `1` for the card), as in the existing
   note on op `9(1)`. This ties `FUN_40254cd8` and `FUN_40254f50` to the actual
   disk format, not only to a library rebuild.
+
+## Record byte `+4` versus the shared state byte (static, 2026-12-10)
+
+VERIFIED from the `music.ap` bank at file `0x1400` (window `0x40054c00`, pool words read from the file): in `FUN_40054f..` the RAM record copy is `0x9fc15584` (`_UNK_40054f44`) and the second `0xa4`-byte block is `0x9fc15628` (`_UNK_40054f4c`); the record byte `+4` is set to `0x10` at `0x9fc15588` and copied to `0x9fc1562c`. The mode byte compared with `7`, `0xd`, `9`, `0x11`, `0x10` is the byte at `0x9fc15436`, the persisted block is read from and written to `0x70000` (`_UNK_40054f58`), and the buffer `0x9fc15630` is cleared with length 4. None of these addresses is `0x9fc1a1c8`. So record byte `+4` of the `0x70000` state block and byte `+4` of the shared state structure at `0x9fc1a1c8` are different objects: the earlier "UNKNOWN whether related" is answered as "no static link" (the values `0x10` and the codes `7/0xd/9/0x11` are stored only in the `0x9fc155xx` block). UNKNOWN: the meaning of byte `0x9fc15436`'s writer.
+
+### Writers of the mode byte `0x9fc15436` (static, 2026-12-10)
+
+VERIFIED: the word `0x9fc15436` occurs 13 times in `music.ap` pool blocks. Decompile-visible stores: `FUN_400552a0(param_1)` stores its one-byte argument there (`*0x9fc15436 = param_1`), calls `FUN_40054d88()`, runs `FUN_40054ff4()` when that returns 1 (otherwise the status `0x8006`), and then passes the status to `FUN_40614fc0` (the `0x861c`/`0x201` handoff) and `FUN_40054f80`; `FUN_40054ff4` itself stores `8`; two further bank functions store constant `1`. So the byte is the **launch parameter** of the music application, the value compared with `7`, `0xd`, `9`, `0x11`, `0x10` in the record-restore routine. This ties the record `+4` codes to the launch parameter chosen by the caller of `FUN_400552a0` (INFERENCE for the caller side: browser or manager apps via the app-launch message). UNKNOWN: the producer of each launch-parameter value and the product meaning of `7`, `9`, `0xd`, `0x10`, `0x11`.
+
+Correction to the previous paragraph (2026-12-10): it repeats the 2026-12-08 follow-up above, which already identified `0x9fc15436` as the launch-parameter byte and withdrew any equality between the launch parameter and record byte `+4`. Its sentence "ties the record `+4` codes to the launch parameter" is withdrawn; the only new facts are the writer list (`FUN_400552a0` stores the argument, `FUN_40054ff4` stores `8`, two bank functions store `1`).
