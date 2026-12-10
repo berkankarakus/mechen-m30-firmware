@@ -108,6 +108,89 @@ and copies 64 bytes of flash-ID metadata to offset `+128`. This is source code
 for the Actions US212A SDK, not proof that the M30's extracted AP does the same
 thing. Its shown writer has no paired-backup or rollback transaction.
 
+## Acceptance conditions of the `upgrade.ap` updater (static, 2026-12-08)
+
+Source: Ghidra decompile of `analysis/community/fw/upgrade.ap` (hash-pinned),
+the resident segment (file `0x700`, size `0x678`, destination `0xbfc16400`) and
+the overlay functions at `0x40054c00..0x40055100`. Nothing here was executed on a
+device. Labels as above.
+
+* **VERIFIED:** The update driver is `FUN_400550a4` (pointer at `0x40014f08`,
+  called from `FUN_40014ebc` after kernel op `0x2d`, the interrupt-mask hint
+  name, with the whole sequence running behind it). It runs three steps in
+  order and returns a code: `FUN_40094e3c` (find the update file) failing gives
+  `3`; `FUN_40054c60` (decrypt and member search) returning nonzero gives `1`;
+  `FUN_bfc16a2c` (flash write, below) returning `0` gives `2`; success is `0`
+  (not normally reached because the write step restarts the device).
+* **VERIFIED:** `FUN_40094e3c` first loads `card.drv` through `FUN_40094c00`
+  and `nor_ud.drv` through a ROM call (strings at file offsets `0x62c8` and
+  `0x62d4`), then opens the update file with four names in this order, each by
+  a ROM open call: UTF-16 `MECHEN_M30.FWU` (file offset `0x6300`), the 8.3 name
+  `MECHE_M30 FWU` (`0x6330`), UTF-16 `MECHEN_M30.HEX` (`0x62e0`), the 8.3 name
+  `MECHE_M30 HEX` (`0x6320`). A flag byte at `+9` is set for the `FWU` attempts
+  and `+0xb` for the `HEX` attempts. If none opens the function returns `0`.
+  After a successful open it makes two more calls with the UTF-16 name
+  `MECHEN_M30~.HEX` (file offset `0x6340`, selectors `8` and `0x14`).
+* **INFERENCE:** The `~` name is a rename or create target for the consumed
+  update file, so that the update is not applied again; the selectors are not
+  resolved, so this is not established.
+* **VERIFIED:** After the decrypt stage (`FUN_40054c60`, messages `start decrypt...`,
+  `decrypt init over`, `decrypt file err`, `search file over`) the AP looks up
+  three members in the 32-byte directory of the decrypted container by their
+  11-byte names: `FWIMAGE FW `, `NOR_ID  BIN`, `NORBREC BIN` (pool strings at
+  `0x400550ec`, `0x400550f8`, `0x40055104`; scan helper `FUN_40054c00`, stride
+  `0x20`). A missing member makes `FUN_40054c60` return `-1`; a failing resident
+  open (`op 0xf`, argument 6) prints `decrypt file err` and also returns `-1`.
+  The three records supply offset (`+0x10`) and length-like (`+0x14..+0x17`)
+  fields that are copied into a plan structure.
+* **VERIFIED:** Layout of the plan structure filled by `FUN_40054c60`, with the
+  record order taken from the pool order of the three name pointers: for each
+  member the 4 bytes at record `+0x14..+0x17` go to plan `+0x18`, `+0x10` or
+  `+8` (FWIMAGE, NOR_ID, NORBREC in that order), and the record `+0x10` value
+  plus a base (`0x4800` minus a word at `+4` of the opened buffer) goes to plan
+  `+0x1c`, `+0x14` or `+0xc`. Three ROM calls then write fields (`+0x4f` size 1,
+  `+0x50` size 0x30, `+0x28` size 0x10) and plan `+0x24` is set to 2.
+  The decrypt step itself is not in this function: it runs through ROM calls
+  (`op 0xf` argument 6 and the helpers behind the pool pointers), whose bodies
+  are not in the corpus. **UNKNOWN:** the decrypt algorithm and whether any
+  integrity value other than the additive sums is checked there.
+* **VERIFIED:** The resident functions implement additive checksums only:
+  `FUN_bfc16400` is a 16-bit sum over `n` halfwords and `FUN_bfc1659c` is a
+  32-bit sum over `n` words. `FUN_bfc166b0` reads `0x2000` bytes of the image
+  directory, requires the 16-bit sum of the first `0xff` halfwords to equal the
+  halfword at `+0x1fe`, then for each of at most `0xf0` directory entries (stride
+  `0x20` from `+0x200`, an entry is used while its first byte is nonzero) reads
+  the member (offset `u24` at `entry+0x10`, in 512-byte sectors; length bytes at
+  `entry+0x15..0x17`) in `0x10`-sector chunks, sums the words and requires the
+  sum to equal the word at `entry+0x1c`. This matches the AFI/FWIMAGE checksum
+  logs reported by `atjboottool` and means the on-device policy is a checksum,
+  not a signature check, in the code that is present.
+* **VERIFIED:** `FUN_bfc16a2c` runs two stages, `FUN_bfc165d8` (writes the boot
+  record in `0x4000`-byte chunks; message `brec write over`; stage byte `4`)
+  and `FUN_bfc16848` (copies three fields of sizes `1` at `+0x4f`, `0x30` at
+  `+0x50` and `0x10` at `+0x28` through resident helpers at `0xbfc3b420`,
+  `0xbfc3b424`, `0xbfc3b454`, recomputes the `+0x1fe` header sum, writes the
+  rest in `0x20`-sector chunks with stage bytes `6` and `7`, then runs
+  `FUN_bfc166b0` again). If that final check fails it prints `lfi check failed`
+  and returns `0`; otherwise the stage byte becomes `0xb`. When both stages
+  succeed the function calls a resident op `(8,0,0,6)`, writes
+  `0xc012001c |= 1; 0xc012001c = 0x57` and loops, the restart code already
+  listed in `findings-wd-ctl-register-writes.md`.
+* **INFERENCE:** The three patched fields are device-specific data that the
+  updater preserves from the running system (their source is a ROM helper, not
+  analysed). The order is boot record first, firmware second, final check last,
+  so a failure after the boot-record write leaves a half-updated flash. Whether
+  the ROM can then still reach a recovery mode is UNKNOWN; this is the main
+  risk for any attempt that depends on this path.
+* **UNKNOWN:** The decrypt stage (`firt decrypt init1`, `firt decrypt over1`)
+  and its integrity check, the contents of the three helper ROM functions
+  (`0xbfc3b025`, `0xbfc3b029`, `0xbfc3b031`, `0xbfc3b374`, `0xbfc3b3f0`, ...),
+  and whether the checksum is verified before the first flash write. In the
+  decompiled order the only call to `FUN_bfc166b0` is after the writes; a scan
+  of `upgrade.ap` for the pointer word `0xbfc166b1` finds one reference (file
+  offset `0xd28`, in the pool of `FUN_bfc16848`). A check made elsewhere in the
+  overlay through other code is not excluded.
+
 ## Backup and recovery boundaries
 
 - `actions_dump read_brec ... 0 ...` and `... 1 ...` can read two indexed

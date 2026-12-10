@@ -92,6 +92,91 @@ and the exact bug were not analysed.
   because the 2022-09-14 versus 2022-11-17 members differ by thousands of bytes
   from address shifts.
 
+## 2022-12-16 music.ap: ceiling check added for a third step mode (static, 2026-12-08)
+
+Source: raw MIPS16 disassembly of `music.ap` in the 2022-11-17 and 2022-12-16
+releases (same size, 981 differing bytes in `0x3244c..0x328eb` plus one at
+`0x32c6e`; most differences are shifted literal-pool loads and branch offsets).
+
+* **VERIFIED:** In the volume-step handler (compare of a command value against
+  `9475`/`9476`, then a switch on a byte at `+0x40` of the screen object), the
+  2022-11-17 build checks the settings byte `+0x12` (`lbu 18` through the
+  settings pointer) for modes `0` and `1` only. The 2022-12-16 build contains a
+  new block for mode `2` with the same check
+  (`lh` value at `+8`, `slt` against `+0x12`). The block is `0x1a` bytes long
+  and shifts the following code, which explains the branch and pool changes.
+* **INFERENCE:** This is part of the "boot volume 0, volume cannot be raised"
+  fix: a mode that skipped the ceiling comparison now takes the same path as
+  the others. It supports `+0x12` being the volume ceiling used when raising
+  the volume. The release note does not name the mode.
+* **UNKNOWN:** What modes `0`, `1`, `2` mean (not mapped to UI states), and
+  whether the other differing clusters (`0x324a6..0x3273f`, `0x32752..0x328eb`)
+  contain more than relocation of that shift.
+
+## 2025-06-26: a mode switch in `music.ap` gains a case (static, 2026-12-08)
+
+Release note: "Fix the issue: when EQ is set to custom, the volume will go back
+to off even though EQ is shown as custom after reboot" (the note's wording;
+"volume" most likely means the EQ effect). Twelve members differ from
+2025-02-17: `browser.ap`, `config.ap`, `drv_ui.drv`, `mainmenu.ap`,
+`mainmenu.sty`, `music.ap`, `playlist.ap`, `setting.ap`, `setting.mcg`,
+`udisk.ap`, `upgrade.ap`, `usound.ap`. Method: byte diff plus raw MIPS16
+disassembly of `music.ap`; no decompile.
+
+* **VERIFIED:** In `music.ap` the function at file offset `0x1d4c` takes a byte
+  argument and switches on it through a halfword jump table at `0x1d74`. In
+  2025-02-17 the bound check is `sltiu $2,7` (cases 0..6); in 2025-06-26 it is
+  `sltiu $2,8` (cases 0..7) and the table has one more entry. Each case makes
+  one call and branches to the common return; the default path makes the same
+  call as case 0.
+* **VERIFIED:** The new case 7 calls the Custom EQ producer `FUN_403d4ed0`
+  (file `0x86d0`). That function does not exist in 2025-02-17: the bytes at
+  `0x86d0..0x8708` are zero there, and the 2025-06-26 build adds the code and its
+  three literals. It copies seven bytes from `0x9fc15720` to `0x9fc1a19c` through
+  the resident copy service `0xbfc10164` and then calls the `0x303` sender
+  `FUN_403d4e20` with `{7,7}`. The case 0..6 targets are the Off and six preset
+  wrappers described in [`findings-eq-usound.md`](findings-eq-usound.md).
+* **INFERENCE:** Before 2025-06-26 the stored EQ value 7 (Custom) hit the default
+  path of the switch, which makes the Off call. That matches the release note
+  ("EQ shown as custom, effect is off after reboot"). Device behavior is not
+  tested. The argument's link to the settings EQ byte (`music.ap` block `+0x19`
+  per the EQ findings) was not re-traced here.
+* **VERIFIED (classification only):** The other differences are not the fix.
+  `config.ap`, `setting.ap` and `music.ap` share the same changed block at
+  `0x11a7c`/`0x1037c`/`0x2c67c` onward (a common library copy, 600+ bytes each).
+  Each also has one-byte changes in a repeated header-like pattern (`69`→`99`,
+  `4d`→`7d`), and `setting.ap` carries a changed date string at `0x311a`
+  (`02-17`→`06-25`). `music.ap` also changes `0x86d0..0x86ff` (new data in a
+  zero area). None of these was decoded.
+* **VERIFIED (raw disassembly, `config.ap` `0x11a58..`):** The shared block is
+  a message handler that checks a message byte `+2 == 0x81` and the halfword
+  `+4` against `0x2000` and `0x1000` (and further values), and returns a status
+  word in its frame. The 2025-06-26 build inserts a block of `0x18` bytes in
+  that handler (a call through a pointer with a `0xff + 7` argument, then four
+  `sh` stores of zero into a result structure). Branch offsets after it shift by
+  `0x18` and pool-load offsets by `0x0c`/`0x18`, which accounts for most of the
+  768 differing bytes in `config.ap`. `setting.ap` and `music.ap` carry the
+  same code at their own offsets.
+* **VERIFIED (Ghidra decompile of `FUN_48694658` in `config.ap` of both
+  releases, bank window `0x48694600`):** The function is an input-event handler.
+  Its argument is an event record with a code byte at `+2` (`0x81` in the first
+  three branches) and a halfword at `+4` (`0x2000`, `0x1000`, `0x400`). It sends
+  messages `0x25`, `0x105` and `0x106` to the current screen through a pointer
+  call whose first argument is the byte at `+1` of the current-screen record,
+  and it clears four fields of a state record. The only logic change in
+  2025-06-26 is in the last branch, where a flag byte at `+0x18` of a state
+  record is nonzero: the old build only returned `0`, the new build first sends
+  message `0x106` to the current screen and clears the same four state fields
+  (the same pair of actions the earlier `0x400` branch already performs).
+  Everything else in the decompile differs only by pool-address shifts.
+* **INFERENCE:** Message `0x106` is the screen wake message in the key filter
+  model (`docs/qemu-coverage.md`, `tools/sim/key_filter.py`), so the flag at
+  `+0x18` is most likely the screen-off state. Then the 2025-06-26 change makes
+  a key event of this kind wake the screen and reset the key state when the
+  screen is off, where 2025-02-17 dropped it. This is not the EQ fix and the
+  release note does not mention it. Not tested on a device; the flag's identity
+  is not proven (no write site was checked).
+
 ## `+0x6` and `+0x14..+0x16` remain unaccessed across every release (static, 2026-12-08)
 
 All 12 release transitions in the corpus were compared (`setting.ap`,
