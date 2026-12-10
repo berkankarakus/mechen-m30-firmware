@@ -110,3 +110,14 @@ flash/UART/JTAG access.
 - A future artifact is accepted only after its provenance, hash, format, and
   device identity are recorded; only then can byte-level evidence be added to
   the emulator and regression tests.
+
+## Card re-read, read-only mount (2026-12-09)
+
+The card was mounted by macOS read-only (`read-only, noatime`, ExFAT, volume `MECHEN M30`) and read without writing. VERIFIED:
+
+* `MECHEN_M30~.HEX` is still the 11,662,336-byte file with SHA-256 `ef772911...df4a2c` (same size as `2025-06-26.HEX`, 34,194 bytes in 124 of 22,778 blocks differ, first difference at offset `0x31c`; the difference is the already documented UI resource variant).
+* `ALBUM.PIC` and `M3U.LIB` are byte-identical to the archived copies in `mechen-m30-evidence/device-sd`; `MUSIC.LIB` has the same size (2,625,536 bytes) but different content (the card file is newer).
+* `MUSICBMK.BMK` (5,632 bytes, written 2025-10-19) starts with `aa 55` followed by `0xff` filler (no bookmark entries in the first 160 bytes). `USERPL1.PL`, `USERPL2.PL`, `USERPL3.PL` (26,112 bytes each) start with the ASCII names `USERPL1.`, `USERPL2.`, `USERPL3.` and zero padding. These formats were not documented before; no content analysis was done.
+* The card holds 12,906 files (about 232 GB), mostly music under `Music/`; macOS metadata (`.fseventsd`, `.Spotlight-V100`, `._*` files) already existed on it before this read.
+
+Nothing here bears on the ROM, the DSP code or the open hardware questions.
