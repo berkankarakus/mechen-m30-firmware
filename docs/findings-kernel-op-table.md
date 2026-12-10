@@ -627,6 +627,36 @@ Reproduce with:
 bash tools/ghidra/run_kernel_timer_registration_probe.sh
 ```
 
+## Banked op targets that are not inside a SAVE function (2026-12-08)
+
+`tools/ghidra/RunKernelOpTargetListing.java` resolves all 34 banked op targets in
+`kernel.drv` and finds a `SAVE` based function start for 28 of them. The other
+six (op `0x04`..`0x07`, `0x0c`, `0x39`) were checked by hand against the bank
+bytes (file offsets below are in `kernel.drv`):
+
+| Op | Target pointer | Bank offset | File offset | First halfword | First return-like halfword |
+|---|---|---|---|---|---|
+| `0x04` | `2f049401` | `0x000` | `0x2a00` | `ec11` | `e820` at `+0x1e` |
+| `0x05` | `2f0494b9` | `0x0b8` | `0x2ab8` | `ec11` | `e8a0` at `+0x1e` |
+| `0x06` | `2f0494f1` | `0x0f0` | `0x2af0` | `ec11` | `e8a0` at `+0x1e` |
+| `0x07` | `2f049529` | `0x128` | `0x2b28` | `ec11` | `e8a0` at `+0x1e` |
+| `0x0c` | `1f009001` | `0x000` | `0xe00` | `ec11` | `e820` at `+0x1a` |
+| `0x39` | `1f1090a1` | `0x0a0` | `0x18a0` | `67c4` | `e820` at `+0x32` |
+
+* **VERIFIED (bytes):** `ec11` disassembles as the MIPS16e `zeb` (zero-extend
+  byte) of `a0`; five targets start with it and `0x39` starts with `move`. None
+  starts with `SAVE` (`0x64xx`), and each has a `jr ra` (`e820`, followed by a
+  delay-slot store) or `jrc ra` (`e8a0`) within `0x1a..0x32` bytes.
+* **VERIFIED (bytes):** For every target except the two at bank offset `0` the
+  bytes directly before it are literal-pool words (for example `9fc1aaec`,
+  `c00a0074`, `00013d20`, `9fc1a8a8`), the pattern a MIPS16 compiler leaves after
+  a function's return.
+* **INFERENCE:** All six are prologue-less leaf function entries; the first
+  four listed take a byte argument (`zeb a0`) and index a table (`sll`/`addu`
+  then a store, in ops `0x05`..`0x07`). Ops `0x04` and `0x0c` start at the bank
+  start. The SDK-hint names (`FREE_CODEC`, `FREE_MMM`, `BANK_FLUSH`,
+  `DETECT_DISK`, `FREE_DMA_CHAN`, `GET_GWDATE`) are not confirmed by this.
+
 ## Reproduction
 
 ```sh

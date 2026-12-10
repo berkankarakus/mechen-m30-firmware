@@ -1033,3 +1033,321 @@ INFERENCE for the bit names from the USB Audio class definition). The same
 builder's `+0x58`/`+0x59` are the format descriptor's `bSubframeSize` and
 `bBitResolution` (stock bytes `02`/`10`). This replaces the earlier "UNKNOWN
 meaning of `+0x36`" and the interface/endpoint-count guess.
+
+## `coeffi.bin` block structure (static, 2026-12-08)
+
+Source: `analysis/community/fw/coeffi.bin` (39,936 bytes) read as six blocks of
+`0x1a00` bytes (the block size comes from the six-block loader noted above).
+Only `mengine.ap` names the file (string at file `0x33f8`). Nothing was executed.
+
+* **VERIFIED (measurement):** The six blocks differ from each other: word-for-word
+  equality between two blocks is 8-11 percent, and 125 of the 1664 words of a
+  block are identical in all six. The last words of every block are zero.
+* **VERIFIED (measurement):** Each block opens with a different two-word filler
+  pair that then repeats between values: block 0 `00ffff00`, block 1 `ffffff00`,
+  block 2 `00ff00ff`, block 3 `00ff00ff`, block 4 `ff00ff00`, block 5
+  `ffffff00`/`feffff00`. After the first filler pair the layout is a repeating
+  three-word record `[value][filler][filler]` (block 0: `0dffd000`, `0e04d1fa`,
+  `0e09d3f4`, `0e0fd6ef`, `0e14daea`, ... with `0000ffff` fillers). The values
+  form slowly changing sequences (for example the first bytes `fa f4 ef ea`
+  fall by about 5 while the second bytes `d1 d3 d6 da` rise), which looks like a
+  smooth curve table rather than random data.
+* **INFERENCE:** Six blocks match the six built-in EQ presets
+  (`{7,1}..{7,6}` producers in `music.ap`), but nothing links the file to the EQ
+  builder, and six blocks could equally be six sample-rate or six filter sets.
+  UNKNOWN: the record's field meaning, which module reads the file after
+  `mengine.ap`, and whether the DSP consumes it.
+
+### `coeffi.bin` loader in `mengine.ap` (static, 2026-12-08)
+
+Source: Ghidra decompile of `FUN_6015111c` (bank `0x60150d00`) in
+`analysis/community/fw/mengine.ap`; pool words read from file `0x34c4`.
+
+* **VERIFIED:** `FUN_6015111c(index)` does nothing for `index == 0` and returns
+  `0`. Otherwise it opens `coeffi.bin` (file name pointer `0x601510f8`), seeks to
+  `index * 0x1a00`, clears bits 12-13 of the register at `0xc0001044`, reads
+  `0xe00` bytes to `0xbfc0e000` and `0xa0c` bytes to `0xbfc0f000`, closes the
+  file and returns `1`. Any failed step closes the file, calls a stub with
+  selector `5`, and returns `0`. `0xe00 + 0xa0c = 0x180c`, so `0x1f4` bytes of
+  each `0x1a00` block are not read.
+* **VERIFIED (arithmetic):** `coeffi.bin` is `0x9c00` bytes (six blocks of
+  `0x1a00`). Index 6 would seek to `0x9c00`, the end of the file, so valid
+  non-zero indices that read data are `1` to `5`. Block 0 (offset 0) is
+  therefore never read by this function, and the file has either an unused
+  first block or a block count that is one more than the indices that load.
+  Which values `index` takes (preset number or something else) was not traced;
+  `FUN_6015111c` is called through a pointer, not by name.
+* **VERIFIED (literals):** The destination addresses `0xbfc0e000` and
+  `0xbfc0f000` are not resident-segment addresses of any AP, and no
+  other member in the community firmware writes to them by name in this form.
+  Register `0xc0001044` appears next to `0xc0001004` and `0xc000100c`
+  (`aud_dev.drv`, `usound.drv`).
+* **INFERENCE:** The two destinations are a RAM window shared with the DSP (the
+  earlier INFERENCE that DSP memory appears in the MIPS window), and bits 12-13
+  of `0xc0001044` select how that window is mapped; the file is therefore
+  coefficient data for the DSP, loaded straight into its memory, not data
+  processed by MIPS code. The call selectors `0xd`, `0xf`, `0x11`, `0xe` equal
+  the kernel op table's file open, seek, read and close entries, which is the
+  basis for calling them that. The EQ link is still unproven: six blocks with
+  an unused block 0 may be sample-rate or effect sets.
+* **UNKNOWN:** The `index` source, the meaning of the two parts (`0xe00` and
+  `0xa0c` bytes), and which DSP image reads them.
+
+### `coeffi.bin` block index is a sample-rate tier (static, 2026-12-08)
+
+Source: decompile of `FUN_60150f14` and `FUN_60150d00` in `mengine.ap` (bank
+`0x60150d00`), next to the loader above.
+
+* **VERIFIED:** `FUN_60150f14(value)` maps `value` to a tier byte and stores it
+  at a pool-addressed variable. With the flag byte at `*0x60150fe0` equal to
+  `0`: `value < 0x31` gives tier 0; `< 0x61` gives 1; `< 0xc1` gives 2; `< 0x121`
+  gives 3; otherwise 5. With the flag set the thresholds double (`< 0x61`, `0xc1`,
+  `0x181`, `0x241`), and a ROM-side call with `0x80` (value below `0x31`) or
+  `0x88` is made before. When the state word at `+0x20` equals `8`, the tier is
+  replaced by `FUN_60150d00(value)`: `0x2c1` (705) gives 4, `0x583` (1411) gives
+  4, `0x300` (768) gives 5, `0x600` (1536) gives 5, anything else 5.
+* **VERIFIED (caller):** `FUN_60150fec` calls `FUN_60150f14` with the word at
+  `+0x1c` of the same state record whenever it differs from the previous value
+  (`FUN_60150fec`, lines using `+0x1c`).
+* **INFERENCE:** The value is the stream sample rate in kHz (thresholds 48, 96,
+  192, 288 and the special values 705, 768, 1411, 1536 fit PCM and decimated
+  DSD rates: 705.6 and 1411.2 kHz are DSD64 and DSD128 divided by four), the flag
+  doubles the thresholds for a 2x mode, and state `+0x20 == 8` is the `adDSD`
+  entry of the format table (index 8 in `mmm_mp.al`'s name table, see
+  `findings-mmm-dsp-loader.md`). The tier byte (0, 1, 2, 3, 4, 5) is then the
+  `index` passed to `FUN_6015111c`, so block `n` of `coeffi.bin` would be the
+  coefficient set for rate tier `n`, tier 0 (48 kHz and below, no DSD) needs no
+  set, and tiers 4 and 5 are the DSD and very-high-rate sets. This fits the file
+  size (blocks 1 to 5 are read, block 0 is not) and the earlier note that the
+  EQ builder does not use the file.
+* **UNKNOWN:** That the tier byte is what reaches `FUN_6015111c` (the
+  call is through a pointer that was not found), the unit of `value`, and the
+  contents of the blocks (not decoded).
+
+#### P-code run of the tier selector (2026-12-08)
+
+`bash tools/ghidra/run_mengine_coeffi_tier_probe.sh` (hash-pinned `mengine.ap`,
+SHA-256 `b569605e...1be49`) executes the real `FUN_60150f14` instructions in
+Ghidra MIPS16 p-code with synthetic memory; the ROM call stub is stubbed to return
+`0`. Tier byte written, by input value (`value=tier`):
+
+| flag, state `+0x20` | result |
+|---------------------|--------|
+| `0`, `1` | `0..48`=0, `49..96`=1, `97..192`=2, `193..288`=3, `289`, `384`, `385`, `576`, `577`, `705`, `768`, `1411`, `1536` = 5 |
+| `0`, `8` | `705`=4, `1411`=4, all others 5 (including `0..288`) |
+| `1`, `1` | `0..96`=0, `97..192`=1, `193..384`=2, `385..576`=3, `577` and above = 5 |
+| `1`, `8` | same as `0`, `8` |
+
+* **VERIFIED (p-code, synthetic):** The thresholds and the special values match
+  the decompile above, so the tier mapping is what the instructions compute, not a
+  decompiler artifact. In the state-8 case every ordinary rate gives tier 5, and
+  only `705` and `1411` give tier 4. Tier 4 is therefore reachable only in that
+  state, and tiers 1 to 3 only in the non-8 state.
+* **Limits:** The probe does not run the caller of `FUN_60150f14`, does not set
+  the real inputs of the state record, and does not show that the tier byte
+  reaches `FUN_6015111c`. The meaning of `value` (kHz) and of state `8` (DSD)
+  remains INFERENCE.
+
+#### Caller chain of the `coeffi.bin` loader, and a correction (2026-12-08)
+
+Source: disassembly of `mengine.ap` file `0x3160..0x3214` (bank
+`0x60150d00`, the code Ghidra leaves undecompiled as `func_0x60150e60`) and the
+decompile of `FUN_60150d78` and `FUN_60150dd4`.
+
+* **VERIFIED:** `func_0x60150e60(index)` (byte argument, stored at stack
+  `+0x20`) is a second implementation of the same load as `FUN_6015111c`: it copies
+  the 12-byte name from the pool at file `0x31fc`, opens it, clears bits 12-13 of
+  the register word at pool `0x3208` (`0xc0001044`), seeks `index * 0x1a00`,
+  reads `0xe00` bytes into the buffer at pool `0x320c` and `0xa0c` bytes into the
+  buffer at pool `0x3210`, closes the file, and returns `1` (or `0` when the open
+  fails). **It has no early exit for index 0.**
+* **VERIFIED (correction):** The statement above that block 0 is never read applies
+  only to `FUN_6015111c`. `FUN_60150dd4` calls `func_0x60150e60` with index `0`
+  when the state record's byte at `+0x17` is `1` and the "loaded" cell is not
+  `0`, then clears that cell. So block 0 is read by this path, and all six blocks
+  (indices 0 to 5) have a user.
+* **VERIFIED:** `FUN_60150d78(param)` stores `param` at state `+0x2a`, clears two
+  cells, and when the tier cell (`0x9fc15eec`, written by `FUN_60150f14`)
+  differs from the loaded cell (`0x9fc15eed`) it calls `func_0x60150e60` with the
+  tier and, on a nonzero return, copies the tier into the loaded cell. So the tier
+  byte computed by `FUN_60150f14` is the block index of the loader that is
+  actually in use, not only of `FUN_6015111c`.
+* **INFERENCE:** Together with the rate-tier mapping, block `n` of `coeffi.bin`
+  is the data for tier `n` (0 to 5), and block 0 is the default (48 kHz and
+  below) set that is also reloaded when the state `+0x17 == 1` stop path runs.
+  Not shown: what `FUN_60150d78` and `FUN_60150dd4` are called by, the meaning of
+  state `+0x17`, and what the two destination buffers feed (UNKNOWN).
+
+#### `coeffi.bin` block 0 is `manager.ap`'s resident data (2026-12-08)
+
+Source: header words and bytes of `analysis/community/fw/manager.ap` and
+`coeffi.bin`; a scan of every non-resource member for words in
+`0x9fc0e000..0x9fc0ffff`, `0xbfc0e000..0xbfc0ffff` and `0x1fc0e000..0x1fc0ffff`.
+
+* **VERIFIED:** The `manager.ap` header (`0x40350`, `yqhx`, ...) lists three
+  segments: file `0x200` size `0xb8` to `0xbfc13de0`; file `0x300` size `0xe00` to
+  `0xbfc0e000`; file `0x1100` size `0xa0c` to `0xbfc0f000`. The sizes and
+  addresses are exactly the read sizes and destinations of the `coeffi.bin`
+  loader (`0xe00` to `0xbfc0e000`, `0xa0c` to `0xbfc0f000`).
+* **VERIFIED (byte comparison):** `manager.ap` file `0x300..0x10ff` equals
+  `coeffi.bin` block 0 part 1 (`0xe00` bytes, 100 percent) and `manager.ap` file
+  `0x1100..0x1b0b` equals block 0 part 2 (`0xa0c` bytes, 100 percent). Blocks 1 to
+  5 differ from `manager.ap` (part 1: 18-21 percent equal bytes, part 2: 3-6
+  percent, which is the filler words they share).
+* **VERIFIED (scan):** Words in that address range occur only in `manager.ap` (the
+  two header values), `mengine.ap` (the loader pools) and one unrelated value each
+  in `drv_ui.drv` (`0xbfc0e8a0`) and `fat_32n.drv` (`0x9fc0e1ad`). No other member
+  names these addresses.
+* **INFERENCE:** The two regions are fixed resident RAM tables. `manager.ap` loads
+  the default (tier 0, block 0) at start-up, and `mengine.ap` replaces them with
+  the block of the current sample-rate tier. This supports the reading of block
+  `n` as the table set of tier `n`. These are data, not code (the values are
+  `0000ffff` fillers and smooth sequences). The consumer is not named by any
+  literal: it is either code that reaches the tables through a base register, or
+  the DSP through a window or DMA, which the earlier literal scan cannot see.
+* **UNKNOWN:** The consumer and the table meaning (filter coefficients, DAC or
+  ASRC tables). The block 0 values were not decoded.
+
+#### Content of the two `coeffi.bin` parts (2026-12-08)
+
+Method: byte entropy and word-position statistics on block 0 (identical to the
+`manager.ap` segments) and the other blocks.
+
+* **VERIFIED (measurement), part 1 (`0xe00` bytes, 896 words):** It is built of
+  alternating zones. Short zones repeat the three-word record `[value][filler][filler]`
+  (for example 9 records, then a run of about 58 consecutive value words, then
+  7 records, then 52 value words, then a different cadence `[filler][value][value]`).
+  The filler word is one of `0000ffff`, `00ffff00`, `ffff0000` (82, 60 and 70
+  occurrences); 684 words are value words. Values such as `0dffd000`, `0e04d1fa`,
+  `0e09d3f4`, `0e0fd6ef`, `0e14daea` change slowly (the high halfword rises by about
+  5 per step, the low halfword by 506, 506, 763, 1019), which is not a clean
+  arithmetic or quadratic series.
+* **VERIFIED (measurement), part 2 (`0xa0c` bytes, 643 words):** High entropy,
+  7.44 bits per byte for block 0 (7.27-7.34 for blocks 1 to 5; a uniform source of
+  this length would give about 7.9), with a three-word period: the middle word of
+  each group is a flag word of the form `ff a b ff` (`ff0100ff`, `ff0101ff`,
+  `ff0001ff`, with `a` and `b` equal to 0 or 1), the two outer words look random
+  (`b20b4035`, `bc41de11`, `cf8c3bd9`, `9a212a32`).
+* **INFERENCE:** Part 1 is a table of smooth values (filter or gain curves) with
+  fixed-pattern padding words, and part 2 is noise-like or packed data with one
+  flag word per two data words. Neither reading is shown; the field widths and
+  the use are UNKNOWN. Because the same two regions are the resident default
+  of `manager.ap`, they are tables the playback path needs from start-up, which is
+  consistent with a rate-dependent filter or dither/noise-shaping table set.
+
+
+## DSP-side search for the `coeffi.bin` window (2026-12-08, negative)
+
+Question: does any DSP code reference the table window `0xbfc0e000`/`0xbfc0f000` (as 16-bit unit addresses such as `e000`, `f000`, `7000`, `7800`)?
+
+Method: halfword counts in all DSP code segments (0x29000 and 0x34200), plus the neighbours of every `7000`, `7800`, `f000` halfword.
+
+- `e000`: 0 hits. `0a0c`/`0e0c` (table 2 size): 0 hits. Median count for the range 0xe000..0xe0ff: 0.
+- `7000`: 26 hits, `7800`: 22, `f000`: 29, spread over many images.
+- Neighbours are not the address-first families (`ff48`, `03c5`, `0e0x`, `0003`). The most common contexts are `8ff9 8ff8` around `f000` (8 hits) and `f9bc 01c0` around `7000` (3 hits), which look like ordinary data or code words.
+
+Result (VERIFIED as counts, INFERENCE as interpretation): no evidence that the DSP code addresses the window directly. The consumer of the two tables is still UNKNOWN. A DMA or bank-window access configured through the `0xc0001044` / `0xc00b00xx` registers remains possible and cannot be ruled out statically.
+
+### MIPS-side check of the window (2026-12-08, negative)
+
+The decompile of `manager.ap` shows two auto-created functions inside the resident window (`FUN_bfc0e26c`, `FUN_bfc0e53c`). Both decode as bad instruction data, which matches the earlier finding that the bytes are tables (smooth values plus filler words), not code. No member contains a pool word that points into `0xbfc0e000..0xbfc0ffff` other than the `manager.ap` header and the `mengine.ap` loader pools. A MIPS-side consumer that builds the address by arithmetic is not excluded, but no direct reference exists. The most likely consumer remains the DSP, reading the window through hardware (INFERENCE).
+
+### Callers of `FUN_60150d78` / `FUN_60150dd4` (2026-12-08, negative)
+
+No direct caller exists in the decompile of `mengine.ap`; only `FUN_60150f14` calls itself (recursion on a changed state `+0x1c`). A word scan of all members for the entry addresses (plain and with the MIPS16 bit set) finds two hits, at `mengine.ap` 0x3b7c and 0x3ca4. Both sit inside code pools and are surrounded by instruction halfwords (`0d79 6015`, `0dd5 6015`, then `0f19 60b5`), so they are INFERENCE-level coincidences, not function pointers. Both functions are therefore probably reached through a message or callback table filled at runtime. The meaning of state `+0x17` is still UNKNOWN.
+
+### `0xc0001044` in `aud_dev.drv` (2026-12-08, corrects an earlier draft of this section)
+
+Ghidra decompile of two banked routines (file 0x1788 and 0x17c4, mapped flat; `FlatLoad.java` + `DumpAt.java`):
+
+- `0x1788`: `*0xc0001040 = (*0xc0001040 & 0xfffffff1) | 0xe; *0xc0001044 = (*0xc0001044 & 0xfffffccc) | 0x111;`
+- `0x17c4(flag)`: flag 0: `*0xc0001040 = (& 0xfffffff7) | 8; *0xc0001044 = (& 0xfffffcff) | 0x100`; flag non-zero: `*0xc0001040 = (& 0xfffffff3) | 0xc; *0xc0001044 = (& 0xfffffccf) | 0x110`.
+
+VERIFIED: these routines change only low bits (0-3 of `0xc0001040`, bits 4, 8, 9 of `0xc0001044`), in groups of nearby bits. The mask `0xffffcfff` and the value `0x2000` in the neighbouring pool are not used by them. The earlier idea that `aud_dev.drv` writes bits 12-13 of `0xc0001044` is therefore NOT supported; it came from pool adjacency only and is withdrawn.
+
+INFERENCE: `0xc0001040`/`0xc0001044` look like pad or pin multiplexer registers (small bit groups switched together; the same register appears in `card.drv`, `cards.drv`, `udisk.drv`, `uhost.drv`). Bits 12-13 cleared by the `mengine.ap` coefficient loader would then be a pad-group setting that is switched around the file read, not a memory-window selector. The "RAM hand-over to the DSP" idea for these bits is dropped. The consumer of the `coeffi.bin` tables stays UNKNOWN.
+
+### Callers of `FUN_60150d78` / `FUN_60150dd4` found (2026-12-09, corrects the negative result above)
+
+The earlier word scan hits at `mengine.ap` 0x3b7c and 0x3ca4 are real function pointers, not instruction coincidences. They sit in the literal pools of two bank functions (bank file `0x3800`, window `0x60190d00`); `LoadAP.java` + `DumpC.java` on `mengine.ap` shows the uses. VERIFIED from decompile and pool words:
+
+- `FUN_60190eec(mode)` (mode 1, 2 or 3; checks the state byte at `0x9fc15c88`, calls `FUN_60190d58`) calls `FUN_60b50f18(1, 3, 0x60150d79)` and then `FUN_601d0d58(1)`. So `FUN_60150d78` is passed as a callback with type 3 to `FUN_60b50f18`.
+- `FUN_601910b0(...)` (stop/close path; it writes state `4 -> 2 -> 1/0` at `0x9fc15c88`) calls `FUN_60b50f18(0, 2, 0x60150dd5)`. So `FUN_60150dd4` is passed with type 2.
+- `FUN_60b50f18(a, type, callback)` (bank `0x60b50d00`) stores `type` in the low nibble of a byte at `base+5`, and calls the callback depending on the type: for types 1 and 2 it calls `callback()` before it performs a mode-dependent action (`(base+7/8)` through the service at pool `0x60b51050`); for types 0 and 3 it calls `callback(FUN_60b51054())` after that. That fits the signatures: `FUN_60150d78(byte)` is the type-3 callback (it receives the byte from `FUN_60b51054` and stores it at state `+0x2a` before loading the `coeffi.bin` block for the current tier) and `FUN_60150dd4(void)` is the type-2 callback (it reloads block 0 when state `+0x17 == 1`).
+- `FUN_601d0d58` (called right after the registration at start) is an equaliser setup: it copies the mode byte `+0x41` into `+0x19`, loops over seven bands (stride 8, two halfword tables per band) and, when the mode byte is 7 (the Custom EQ mode added in 2025-06-26), writes `band_setting * 10` per band.
+
+Result: the two coefficient-loader callbacks are run from the play-start and stop paths, around an output-mode switch that is also the point where the equaliser is configured. This ties the `coeffi.bin` tier load to start and stop of playback (INFERENCE for the exact trigger moments; the meaning of state `+0x17` and the result byte of `FUN_60b51054` are still UNKNOWN, and `FUN_60b51054` was not decompiled by the exporter).
+
+### `usound.drv` uses the third audio-controller bank as a rate/feedback capture (static, 2026-12-09)
+
+Method: `LoadAP.java` + `DumpC.java` on `usound.drv` (resident segment `0xbfc30000`, 46 functions), pool words resolved with file offset = `0x200 + (addr - 0xbfc30000)`. VERIFIED from decompile and pool words:
+
+- Only four routines name `0xc016xxxx` registers: `FUN_bfc31958` (`0xc0160064`, `0xc0160068`), `FUN_bfc31ad8` and `FUN_bfc31b28` (`0xc0160064/68/80`), `FUN_bfc31b78` (`0xc0160064/68/80/84`). These are the third bank of the register layout described in [aud_dev findings](findings-auddev-driver.md).
+- `FUN_bfc31ad8`: if bit 4 of `0xc0160080` is set, it calls a helper, copies a value into `0xc0160064` and `0xc0160068` from two RAM words, and writes `0x10` to `0xc0160080` (acknowledge). This confirms the write-one-to-clear style of the status word of this bank.
+- `FUN_bfc31b78`: tests bits 1 and 0 of `0xc0160080`. On bit 1 it takes the upper halfword of `0xc0160084` and, if non-zero, stores it in a 3-entry table at `+0x1e` (counter at `+0x2c`, up to 3); on bit 0 it takes the lower halfword of `0xc0160084` and stores it in a 3-entry table at `+0x14` (counter at `+0x28`), alternating a toggle at `+0x64`. Each is acknowledged by writing the bit back. When both tables hold 3 entries, it averages entries 1 and 2 of each table (sum shifted right by one) into `+0x30` and `+0x34`, and computes a difference of two limits (`+0x40 - +0x3c`).
+- `FUN_bfc31958` initialises the state: clears both tables and counters, and computes the limits `+0x3c` and `+0x40` as `value * constant >> 20` (fixed-point scaling), their mean in `+0x4c`.
+
+INFERENCE: this is a measurement of the incoming USB stream rate. `0xc0160084` delivers two 16-bit counter values per event (two sources, bit 0 and bit 1), the driver keeps three samples of each, averages the last two and compares against scaled limits; the result most likely selects a sample-rate class or a feedback value for the USB audio output. The tier thresholds used for the `coeffi.bin` selection (see above) are therefore probably set from this measured rate. UNKNOWN: which hardware counters feed `0xc0160084`, the constants behind the limits, and which function consumes `+0x30/+0x34`.
+
+### Correction and consumer of the measurement in `usound.drv` (static, 2026-12-09)
+
+The end of `FUN_bfc31b78` answers the open question above. VERIFIED from decompile and pool words (`0x9fc33dc8` is a RAM word, multiplier `0x10624dd3`, targets `0xc0160064` and `0xc0160068`):
+
+- When both averaged values (`+0x30`, `+0x34`) are at most `0x4000`, it computes `+0x54 = (+0x58 * +0x30) / (+0x30 + +0x34)` and a centre `+0x4c = +0x40 - +0x54`.
+- It then sets `+0x40 = +0x4c + w` and `+0x3c = +0x4c - w`, where `w = (RAM word * 0x10624dd3) >> 38` (`>> 40` when both averages are at least `0x100`; `0x10624dd3` is the usual multiply-by-1/1000 constant for a 32-bit divide, so `w` is about a thousandth of the RAM word, then 4 times smaller for stable readings).
+- With `+0x68 != 0` it converts both limits as `(limit << 14) / (+0x68)`, shifted left by 6, into `+0x44` and `+0x48`, and **writes `+0x44` to `0xc0160064` and `+0x48` to `0xc0160068`**.
+
+So `0xc0160064` and `0xc0160068` are not counters of the measurement. They are a lower and an upper limit written by software, and `0xc0160084` is the measured input (INFERENCE from the data flow: measure, average, centre a window, narrow the window when readings are stable, program the window into the hardware). `FUN_bfc31958` writes the initial window to the same two registers from RAM words. This looks like a software-adjusted lock window for the incoming USB frame timing; it does not choose a sample-rate tier by itself. The earlier sentence "the tier thresholds of `coeffi.bin` are probably set from this measured rate" is withdrawn: nothing here links the window to `coeffi.bin`. UNKNOWN: the meaning of `+0x68` (divisor) and the RAM word that sets the window width.
+
+### Sample rate drives the `usound.drv` lock window (static, 2026-12-09)
+
+Resolves the two UNKNOWNs of the previous subsection. VERIFIED from decompile and pool words:
+
+- `FUN_bfc303c4` (USB control-request handler) tests the first setup byte against `0x22`, the 16-bit field at `+2` against `0x100` and the byte at `+1` against `1`; it reads a 3-byte value with `FUN_bfc3001c` and stores it in the RAM word `0x9fc33c00`. In USB Audio Class 1.0 terms this is `bmRequestType 0x22` (class, endpoint), `bRequest 0x01` (SET_CUR), `wValue 0x0100` (sampling-frequency control) with a 3-byte little-endian rate. The field names are the standard ones; the mapping of this decompile to them is INFERENCE, but all three constants match.
+- `FUN_bfc31958` copies `0x9fc33c00` into `0x9fc33dc8` and `0x9fc33dcc`, then `+0x68 = *0x9fc33dcc`, and computes the limits `+0x3c`, `+0x40` as `rate * constant >> 20`.
+- `FUN_bfc31b78` re-centres the window with `w = (*0x9fc33dc8 * 0x10624dd3) >> 38` (or `>> 40`) and divides the limits by `+0x68`.
+
+So the RAM word behind the window width and the divisor `+0x68` are both the host-set sampling rate. The registers `0xc0160064/68` receive limits that scale with this rate (`limit << 14 / rate`, then `<< 6`), and `0xc0160084` is the measured quantity compared against them. INFERENCE: the hardware measures the USB frame timing against the rate the host selected, and software tightens the acceptance window around the measured centre. No `coeffi.bin` link exists in this code.
+
+### `usound.drv` ring buffers: producer and the op-4 consumer do not match (static, 2026-12-09)
+
+Check of the statement "producer ring to consumer `0x9fc34000` link UNKNOWN" using the `usound.drv` decompile (pool words resolved as file offset `0x200 + (addr - 0xbfc30000)`). VERIFIED from decompile and pool words:
+
+- **Producer `FUN_bfc30dc4`:** waits up to 600 polls, reads a 16-bit byte count from the registers `0xc0080008` (low) and `0xc0080009` (high), clears the staging area `0x9fc34000` (`0x1000` bytes), reads the packet into it with the resident call `(2, buffer, count)`, then copies it through a conversion helper (`0xbfc30ce9` when the flag at `0x9fc33e20` is 1, else `0xbfc30cad`) into the **ring at `0x9fc24000`**. The ring has a size of `0x6e40` bytes (twice `0x3720`), the write index is `0x9fc33de8` and the fill level is `0x9fc33df0`. In the `0x9fc33e20 == 1` branch the count is scaled by `x * 0xaaaaaaab >> 33` (a divide by 3, times 4) and the fill target is `0x1b90` instead of `0x3720`. It starts playback (`FUN_bfc31390`) once the fill level reaches the target and sets `0x9fc33e13`.
+- **Consumer `FUN_bfc31654` (the `usound.drv` entry in table slot 5, op 4):** reads `*param_3` bytes into `param_2` from a **`0x1000`-byte ring at `0x9fc34000`** (read index `0x9fc33dec`, available count `0x9fc33df0`, an underrun counter at `0x9fc33df4` that resets state after 100 empty reads), copying with `0xbfc326a9` and wrapping at `0x1000`.
+- The two sides share the available-count cell `0x9fc33df0` and the flag `0x9fc33e13`, but use different base addresses (`0x9fc24000` vs `0x9fc34000`) and different ring sizes (`0x6e40` vs `0x1000`). `0x9fc34000` is only the producer's staging area.
+
+So the producer-to-consumer link is not shown: either the helper chain moves data from the `0x9fc24000` ring to `0x9fc34000` somewhere not decompiled here, or `FUN_bfc31654` serves another stream. This keeps the earlier UNKNOWN and narrows it: the shared counters make a single data path likely (INFERENCE), the buffers do not yet agree. `0x3720` bytes equal 80 ms of 44.1 kHz 16-bit stereo, which fits a half-ring threshold (INFERENCE from arithmetic only). Which driver is active in sound mode is supported by `usound.ap`, which installs `usound.drv` (see above); delivery from `mmm_pp.al` op 4 is still not shown.
+
+### State byte `+0x17` of `FUN_60150dd4` is settings item `0xde`, an On/Off option (static, 2026-12-09)
+
+Resolves the open question about "state `+0x17`". Pool words were resolved with each AP's bank table. VERIFIED from decompile and pool words:
+
+* The object is the id-`0` settings record. `mengine.ap` keeps it at `0x9fc15d9c`, so `+0x17` is `0x9fc15db3`; the record loader writes it from config item `0xde` (`FUN_...` at decompile line 2442: `*(param_1 + 0x17) = getter(0xde)`), and `findings-config-item-inventory.md` already lists `+0x17` = item `0xde`, default `0` in the stock `config.bin`, written by `setting.ap` (2 writers) and read by `config.ap`, `mengine.ap` and `setting.ap`.
+* In `setting.ap` the handler `FUN_40214c70` shows the item as the string `0x8028` when the byte is 1 and `0x8027` otherwise; `findings-sty-string-table.md` identifies `0x8027`/`0x8028` as Off/On. Handlers `FUN_40214d68` (On) and `FUN_40214d8c` (Off) write `1` or `0` to `+0x17` and call the shared AP-bank function at far pointer `0x486d4601` with `1` or `0`. `config.ap` calls the same function at start with the stored byte.
+* That shared function (`FUN_486d4600`, the same bytes in nine APs, common bank file `0x600` bytes) sets or clears **bit 7 of the byte `0x9fc1a1c8 + 5`**, then compares the before and after state of two predicates (`bit 7 set` and `mode nibble != 1`) and calls the resident entry `0xbfc16571` when they change; for an On request with mode nibble not `0`/`3` it also calls a second bank function (`0x48cd4601`, argument `0xc`). The low nibble of the same byte is the mode that `mengine.ap` `FUN_60b50f18(a, type, callback)` stores (the function that receives `FUN_60150d78` and `FUN_60150dd4`).
+* In `mengine.ap`, `FUN_60150dd4` (the type-2 callback) reloads coefficient block 0 only when this option byte is 1 and the loaded tier cell `0x9fc15eed` is non-zero. With the stock default `0` this reload never happens.
+
+INFERENCE: the option is a user On/Off setting whose On state (a) sets a mode flag in the shared state byte and (b) makes MEngine reset the loaded coefficient tier to block 0 when the mode callback of type 2 runs. What the option is called in the menu is UNKNOWN (the string id for its title and its position in `setting.mcg` were not traced); the physical effect needs a device observation. The mode flag byte `0x9fc1a1c8 + 5` and the separate byte `0x9fc1a1c8 + 0x17` (read by `mengine.ap` `FUN_60210d00`) belong to a shared status structure that is not the settings record, so the two `+0x17` fields must not be confused.
+
+### Menu name of settings item `0xde` (static, 2026-12-09)
+
+Follow-up to the previous subsection. The `setting.ap` menu table that holds the three handlers (`FUN_40214c70` display, `FUN_40214d68` On, `FUN_40214d8c` Off) starts at file offset `0x7440`; its entries are five words each, and the extra word of an entry comes first: `[extra][handler][0][draw 0x40154c01][id]`. VERIFIED from file bytes and `setting.sty` strings (UTF-16LE table at `0x5c0`):
+
+* display entry (handler `0x40214c71`): extra `0x33`, string `0x33` = "Hudební Tlačítko" (Czech, "music button");
+* On entry (handler `0x40214d69`, node id `0x6a`): extra halfwords `0x8028` (On) and `0xbe`, string `0xbe` = "开按键音" (Chinese, "key tone on");
+* Off entry (handler `0x40214d8d`, node id `0x6b`): extra halfwords `0x8027` (Off) and `0xbd`, string `0xbd` = "关按键音" ("key tone off").
+
+So settings item `0xde` is the **key tone (button beep) On/Off** option; the row title in this Czech build reads "Hudební Tlačítko". The pairing of the Chinese strings with the On and Off handlers is consistent in both entries, which supports the entry layout I used. This changes the reading of the previous subsection: the shared-state mode flag (bit 7 of `0x9fc1a1c8 + 5`) is set when the key tone is On, and `mengine.ap` `FUN_60150dd4` resets the loaded coefficient tier to block 0 when the key tone is On and the mode-type-2 callback runs (INFERENCE: the beep probably goes through the same DSP chain, so the flat block is wanted; not shown). The default is `0` (key tone Off) in the stock `config.bin`, so the reset never runs by default. The dependency between key tone and the EQ coefficient tier is not documented elsewhere and needs a device test to confirm.
+
+### `usound.ap` main flow, start gate and volume path (static, 2026-12-10)
+
+Method: decompile of community `usound.ap` (`FUN_40094e88` main, `FUN_40094d88` gate, `FUN_400950c0` loop, `FUN_40094e28` volume map, bank function `FUN_40054c00`), pool words resolved through the AP header bank map, and resident stub bytes read from the file (`0c 6b 05 e8` style; module number = first byte). Stub modules in `usound.ap`: `0xbfc16401` = module `0x0f` (kernel), `0xbfc16405` = `0x10`, `0xbfc16409` = `0x0c` (aud_dev), `0xbfc1640d` = `0x09`, `0xbfc166a9` = `0x0b` (`drv_dac`), `0xbfc166ad` = `0x05` (the loaded `usound.drv` slot).
+
+* VERIFIED flow of `FUN_40094e88`: clears the screen with background colour `0x18c3`, draws two resource objects (`file 0x1114/0x1120`, the picture/text objects named in the earlier note), then evaluates the gate `FUN_40094d88`. If the gate is false it takes the exit path `FUN_40054de0` with the caller's parameter. If true it loads the driver with kernel op `0x0a` `(5, 0, name at 0x4009502c)` (a non-zero result prints the failure text with op `0x4b` and returns `-1`), runs `FUN_40054c00`, sets bit `0x40` of the shared flag word at `0x9fc1aa5c` around driver op 1 `(0x9fc155c0, 0, 0, 1)` on slot 5, waits 200 ticks (`op 0x31`), runs `FUN_400950c0`, and on return stops the driver with slot-5 op 2 and waits 5 ticks.
+* VERIFIED `FUN_40054c00`: copies the six config items `0x107`, `0x108`, `0x10c`, `0x10f`, `0x114`, `0x115` (lengths 6, 6, 8, 0x10, 1, 1) into the driver with slot-5 op 3, indices 0..5. These are the descriptor inputs (ID/strings, interface flag, bit depth, rate) already tied to `FUN_bfc31f94` above, so the AP, not the driver, feeds the descriptor values.
+* VERIFIED gate `FUN_40094d88`: if the low nibble of the halfword at `0xc008041a` is zero, it calls kernel op `0x09` with object `2` (`(2, 0, 0, 9)`) and returns false when that returns zero; otherwise it calls module-`0x09` op 6 and waits 30 ticks. The final result is bit `0x40` of `0xc008041a`. The same register literal exists once in every applet and in `kernel.drv`, `key.drv`, `udisk.drv`, `uhost.drv` and `usound.drv`, so it is the shared USB-side status halfword (`usound.drv` also uses `0xc0080400`, `0xc0080418` and `0xc0080084/88`). INFERENCE: bit `0x40` means a host is connected or the session is valid, and the object `2` of op `9` is the USB object, as opposed to object `1` used by `key.drv` for the card; this would put the `0xb0` card-state events on the card object and not on USB. UNKNOWN: the bit's hardware meaning and what op `9` returns for object `2`.
+* VERIFIED loop `FUN_400950c0`: polls slot-5 op 0 into a five-word status block; when its word `[3]` equals 1 (a host request) it maps a 16-bit value through `FUN_40094e28`, which clamps to 0 below `0xe3a0`, to 100 above `0xfff0` and scales linearly between (`(x - 0xe3a0) >> 1` times a constant, shifted); it then sets the DAC volume (module `0x0b`, op 1, after the volume curve function `0x48694a35`) or, when the byte at `0x9fc09f75` is not 1, calls the shared bank function `0x486d4601(v, 0)`. The loop leaves when status word `[0]` is 1 or 2, or when `0x9fc155c8 == 1` with `0x9fc155d0 == 0`, or when `0x9fc155d0 == 0x90`. INFERENCE: the 16-bit value is the USB Audio volume control (signed 1/256 dB; `0xe3a0` is about -28.4 dB and `0xfff0` about -0.06 dB), so the PC volume slider sets the player's DAC volume; the unit and the status-word meanings are not proven. `drv_dac` op 1 is the I2C gain and volume write documented in [findings-dac-driver.md](findings-dac-driver.md).
+* INFERENCE, PCM path: `usound.ap` never passes samples to `drv_dac` (the DAC module only receives volume), and `usound.drv` has no pointer into `drv_dac` (previous finding). The DAC itself is initialized at boot by `config.ap` (`drv_dac` op 0). Together with the third audio-controller bank that `usound.drv` programs (limits, status, measured input; see [findings-auddev-driver.md](findings-auddev-driver.md)), the consistent reading is that PCM goes from the USB FIFO to RAM rings and from there to the SoC audio controller by hardware, while `drv_dac` only configures the codec. This reading is not proven: which controller bank feeds the DAC is UNKNOWN.
+
+Addendum (2026-12-10): the shared event pre-handler `FUN_48694898` handles event `0x90` (case `0xe`) by waiting 20 ticks (kernel op `0x31`) and testing bit `0x40` of `0xc008041a`: clear -> the event is rewritten to `0xa0` and byte `0x9fc1a1c8+0xd` is set to 2, set -> that byte is set to 1; event `0x91` rewrites to `0xa1` when that byte was 2 and clears it. INFERENCE (strengthened): bit `0x40` of `0xc008041a` is the USB host/VBUS-present bit, event `0x90` is "USB plugged" and `0xa0`/`0xa1` the unplugged/ended forms; this is consistent with the usound.ap gate above that proceeds only when bit `0x40` is set. Not hardware-verified.
