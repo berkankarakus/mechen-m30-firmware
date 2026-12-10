@@ -1,0 +1,44 @@
+# Feature survey: what a DAP normally offers versus what this firmware contains (static, 2026-12-10)
+
+Method: English string tables of `music.sty`, `setting.sty`, `mainmenu.sty` and `common.sty` (language index 2), menu trees `music.mcg`, `browser.mcg`, `mainmenu.mcg`, the five-word menu table of `music.ap` (file `0xdb68`, same layout as the `setting.ap` table), and byte searches of the community applets. Labels: VERIFIED = read from the files; INFERENCE = deduced; UNKNOWN = not established. Nothing was run on the device.
+
+Context (INFERENCE): the string set (FullSound, Audiobooks, Playlist on the go, Variable Speed Playback, "Please activate your device", License Inf, MSC/MTP explanation) matches the vendor SDK firmware family that this chip is also used in, so many strings are inherited and are not proof that the M30 UI offers the feature.
+
+## Reachable from a menu table or tree (VERIFIED)
+
+Artists, Albums, Genres, Playlists, Playlist on the go [1..3] (add, remove, clear, delete), Update Playlist, Local folder, Card folder, Now playing, Last played, Play mode (Repeat, Repeat all/1/off, Shuffle, Shuffle all), Equalizer (with FullSound conflict dialog), Sleep timer (music table: Off / Set sleep timer), Album art toggle, "cue playlist", "Replay Times". `setting.ap` additionally: Backlight timer, Default volume, Brightness, Off timer, Screensaver, Theme, Date/time, language list (30), Format, Factory settings, Line level, Volume synchronization, PC connection preference (MSC/MTP), Auto upgrade, Car mode and Key tone entries (the last three have no mcg node and are not shown on the device; see [findings-ui-resources.md](findings-ui-resources.md)).
+
+## Strings present but no menu entry found (INFERENCE: latent or stripped)
+
+* **Bookmarks:** music.sty ids 4 (Add bookmark), 20 (Bookmarks), 28 (Delete bookmark), 60 (No bookmark!), 79 (Go to bookmark), 70 (Resume [%s]). No entry in the `music.ap` menu table and no mcg node. VERIFIED: the applets `music.ap`, `browser.ap` and `mainmenu.ap` each contain the extension string `BMK`, and the card holds `MUSICBMK.BMK` (5,632 bytes, see [findings-device-artifacts.md](findings-device-artifacts.md)), so bookmark storage code exists and the device writes the file. Whether any UI action adds a bookmark is UNKNOWN.
+* **Variable speed playback** (id 71), **Replay Interval** (id 1, with "Replay Times" id 0, a repeat-section/language-learning feature), **Volume limit** (music ids 16, 84, 105; setting id 186, 141), **Audiobooks / Authors / Books / Section / Navigation mode / Rate** (ids 18, 19, 21, 90, 91, 89): strings only; no table entry found in `music.ap`.
+* **Lyrics:** VERIFIED: `mengine.ap` contains the lyric-file tag text `[OFFSET:` followed by `LRC`, and the file-type lists in `music.ap`, `browser.ap` and `playlist.ap` contain `LRC`; no music.sty string mentions lyrics. INFERENCE: an LRC parser exists in the engine; whether the player draws lyrics is UNKNOWN.
+* **CUE sheets:** VERIFIED: `music.ap` contains `.CUE` and `TRACK ` (the sheet keyword) and the menu has "cue playlist", so CUE parsing exists and a cue menu entry is wired.
+* **Formats:** VERIFIED: the shared extension lists name AVI, TXT, JPG/JPEG, BMP, GIF, DSF, DFF, LRC, ASF, OGG, WMV, AMV, AAX, AA; the DSP members include `adflac`, `adalac`, `adape`, `adaac`, `adaax`, `addsd`, `adogg`, `admp3`.
+
+## Candidate investigations (ranked by value to the owner, none started)
+
+1. Lyrics: find who calls the `[OFFSET:` parser and whether `music.ap` ever draws the result.
+2. Bookmarks: find the writer of `MUSICBMK.BMK` and the action that triggers it (resume position per file would be the most useful DAP feature).
+3. Replay (A-B style repeat) and variable speed: look for their message ids in the `mmm_*` modules and the DSP command set.
+4. Volume limit and sleep timer: confirm they are reachable and where the value is stored (setting item ids).
+
+## Device observation 2026-12-10
+
+User report: the play-options menu has "Add to playlist" (matches the music menu table entry, VERIFIED statically) and no bookmark entry. So the bookmark strings (`music.sty` ids 4, 20, 28, 60, 79) are not offered by the shipped menu on this unit. The card file `MUSICBMK.BMK` (5,632 bytes = 11 sectors; `aa 55` header then `ff` filler, no entries in the first 160 bytes, see `findings-device-artifacts.md`) is consistent with an initialised but unused bookmark container. INFERENCE: bookmark storage exists in the firmware but no menu action writes it; making it usable would need a new menu entry plus a writer call, and the writer's location is not yet identified (the `BMK` strings of `music.ap`, `browser.ap` and `mainmenu.ap` sit in banks that are not in the applet bank tables, so a hidden-bank placement is needed first; `tools/hiddenbanks.py` gives only weak votes: banks near file `0x19800..0x19e00` for `music.ap`).
+
+## Lyrics (LRC) in `mengine.ap` (static, 2026-12-10)
+
+Method: `mengine.ap` bank table (five 64-entry groups at `0x100..0x1000`, as `LoadAP.java` reads them), decompile of the existing scratchpad dump, MIPS16 `jal` target scan of the file.
+
+* VERIFIED: bank window `0x7b2e8000` (file `0xa300`, size `0x6cc`) is a lyric-file helper: `FUN_7b2e83f4(name)` builds the lyric file name by replacing the last three characters of the track name with `LRC` (for UTF-16 names tagged `0xfeff`-style as well as 8-bit names) and opens it with the file service (`op 5`); `FUN_7b2e80fc` searches the opened file for the tag text `[OFFSET:` (case-insensitive compare `FUN_7b2e805c`, character classes `FUN_7b2e8000`) and `FUN_7b2e8190` parses the signed number after it up to `]`; `FUN_7b2e82f0` resets the parser state.
+* VERIFIED: the caller `FUN_7a0d2d8c(name)` (bank `0x7a0d2d00`, file `0x6400`) calls the opener, runs the offset search (or an alternative parser when the opener returned `'}'`), then `FUN_7a0d2e84` walks the file with a 4-state parser table; on success it builds an index in a RAM buffer whose first bytes are `aa 55 ff` (the same signature style as other container files), calls `FUN_7b368000` / `FUN_7b36838c` and finishes with `FUN_7a0d3020`. It is bracketed by calls that stop and restart the decoder side (`(0,1,0,7)` and `(0,2,0,7)` when the player type byte is `7`).
+* VERIFIED: `FUN_60190d58` (bank `0x60190d00`), the track-open routine of `mengine.ap`, reads the 0x20-byte current file name and calls the lyric loader through the pointer slot at file `0x39dc` (value `0x7a0d2d8d`), storing the 8-bit result in byte `+8` of its state structure. So every track open tries to find a `.LRC` file next to the track.
+* UNKNOWN: who reads that result byte, whether `music.ap` ever asks `mengine.ap` for the current lyric line (message ids) and whether any screen draws it. No `music.sty` string is about lyrics, which argues for "parsed but not displayed" (INFERENCE).
+* Observation request: put `<track name>.lrc` (same base name, standard `[mm:ss.xx]` lines, maybe `[offset:0]`) next to a track and see whether any text appears on the now-playing screen; no appearance would match the static picture.
+
+### The lyric index builder (static, 2026-12-10, follow-up)
+
+* VERIFIED: the state-4 parser table walked by `FUN_7a0d2e84` calls `FUN_7b3281c4`, which reads the lyric file byte by byte through a 0x200-byte buffer (refilled by a read call), and for each `[...]` tag calls `FUN_7b328550`. That function converts the digits of a `[mm:ss.xxx]`-style tag into minutes, seconds and hundredths with overflow clamping (above 99 minutes it clamps to `99:59:99`) and appends an 8-byte record `{hundredths-ish, seconds, minutes, ?, u16 line position, u16 0}` to a table; the table is capped by a test `< 800`, so at most 800 timestamps are kept (INFERENCE from the comparison). `FUN_7b36822c` insertion-sorts the records by time, and `FUN_7b36838c` writes the sorted table out in 0x200-byte units through a block-write pointer to a location starting at `0x5a00`, which is a persistent-storage address (the target storage is UNKNOWN). The 0x200-byte header (`aa 55 ff`, counts at `+4`/`+6`) written by `FUN_7a0d2e84` belongs to this table.
+* VERIFIED: the lyric file handle (`0x9fc15fe4`) is used only by the lyric functions; the line table state (`0x9fc15fe8`) only by the lyric functions and the index writer. No other mengine function reads the lyric result, and the applet message handler of `mengine.ap` (ids `0x303`, `0x304`, `0x311..0x31e`, `0x322..0x324`, `0x328`, `0x32f`, `0x331`, `0x333`, `0x334`, `0x336`, `0x337`) has no case that returns a lyric line.
+* INFERENCE: the engine side of lyrics (find the file, parse timestamps, sort, store) is complete, but no message exists to fetch the current line, and no `music.sty` string exists for lyric screens, so the player does not display lyrics. Adding a display would need a new message handler in `mengine.ap` (read the table by elapsed time) and a drawing screen in `music.ap`: substantial new code, not a toggle.

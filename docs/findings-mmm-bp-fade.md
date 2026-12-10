@@ -198,3 +198,18 @@ The separate search for a path from this status-3 terminal branch to the
 or shared-state reference in the hash-pinned stock/community set. The bounded
 result and remaining resident boundary are recorded in
 [`findings-mmm-bp-music-bridge.md`](findings-mmm-bp-music-bridge.md).
+
+### Device observation 2026-12-10: the abrupt end appears mostly with FLAC and WAV that carry a baked-in fade
+
+User report (from memory, no file list recorded): the symptom (level falls toward the end, then the sound is cut abruptly) was mostly seen with FLAC and WAV files, in particular those to which the user had added a fade-out in Audacity. Not recorded: bit depth, sample rate, whether the same files in MP3 behave the same, where the cut falls relative to the end time, and whether files without any fade also end abruptly.
+
+Reading (INFERENCE, untested): a baked-in fade ends in silence, so a cut that is audible means the player stops before the fade has reached zero, i.e. the stop or the next-track switch happens earlier than the true end of the audio (a total time that is too short, or output data still queued when the stop is applied), or the player applies its own end fade on top of the baked-in one. Static facts that bear on this are in the sections above (the terminal path exits on `status == 3` or an elapsed delta greater than 100 without waiting for the downstream queue; the community near-end window is 5000 ms).
+
+Discriminating test (needs only new audio files, no firmware change): make a 30 s constant sine without any fade as WAV 16-bit 44.1 kHz, FLAC 16-bit, FLAC 24-bit and MP3, plus the same with a 10 s linear fade-out. Play each to the end and note (a) whether the level dips by itself in the last seconds of the unfaded files, (b) the time shown when the sound stops compared with 0:30, (c) whether the cut happens with MP3 as well.
+
+### Device observation 2026-12-10 (follow-up): synthetic 44.1 kHz files do not cut; a 96 kHz track does
+
+* User report: the six synthetic test files (mono, 44.1 kHz, 16-bit WAV, 16-bit FLAC, 24-bit FLAC, each with and without an 8 s fade) played to the end with no cut. A real track, `Music/A/A$AP Rocky/Ghetto Symphony.flac`, loses its last two seconds.
+* VERIFIED (read-only analysis of that file on the card): FLAC, stereo, **96 000 Hz, 24-bit**, 9 908 192 samples = 103.21 s, block size 4096, frame size up to 15 402 bytes, 2419 frames, header `STREAMINFO` consistent with the frame count (the system decoder reports the same 9 908 192 valid frames), Vorbis comment block only (no embedded picture, no seek table). The audio itself ends with a natural fade: RMS about -28 dBFS at 101.2 s, -36 dBFS at 101.7 s, -52 dBFS at 102.7 s, -75 dBFS at the last 0.1 s. A cut two seconds early lands at about 101.2 s, where the fade starts to fall, which matches "the volume falls, then the sound stops abruptly".
+* INFERENCE: the cause is not the fade and not the FLAC container; it is specific to this file class: sample rate above 48 kHz (96 kHz) and/or 24-bit stereo with large frames. This agrees with the static DAE finding that rates above 48 kHz take a different path (`cfg+0x3a`, `cfg+0x28`, `findings-eq-usound.md`) and with the community near-end logic using position and total time in milliseconds. A time base that is wrong by a rate factor at 96 kHz would stop the track early without any audible reason.
+* Next test (new files, no firmware change; staged in the scratchpad, not on the card yet): 20 s stereo FLAC at 96 kHz/24-bit with and without a fade and at 48 kHz/24-bit with a fade. If the 96 kHz files stop early and the 48 kHz file does not, the rate dependence is confirmed; the displayed total time then shows whether the time base is wrong.
