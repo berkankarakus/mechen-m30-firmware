@@ -12,7 +12,8 @@ Per directory D (processed bottom-up):
   3. rmdir  D                        (fails if anything is left, so nothing can be lost)
   4. rename D.__sorting__ -> D
 Every step is logged to a journal on the host before it runs. If the run is interrupted, every
-entry still exists, either in D or in D.__sorting__; `--recover` finishes the job.
+entry still exists, either in D or in D.__sorting__; `--recover` finishes the job. Recovery cannot
+compare against the original snapshot because it was not persisted; it reports this limitation.
 Before and after each directory the script compares the full listing (name, kind, size, mtime) and
 aborts at once on any difference.
 
@@ -143,11 +144,18 @@ def directories_bottom_up(root, recurse):
 
 def leftovers(root):
     result = []
+    sibling_temp = root + SUFFIX
+
+    if os.path.isdir(sibling_temp):
+        result.append(sibling_temp)
 
     for current, dirnames, _ in os.walk(root):
         for d in dirnames:
             if d.endswith(SUFFIX):
-                result.append(os.path.join(current, d))
+                path = os.path.join(current, d)
+
+                if path not in result:
+                    result.append(path)
 
     return result
 
@@ -244,6 +252,7 @@ def recover(root, dirs_mode, journal):
 
         os.rename(temp, directory)
         journal.log("rename %s -> %s" % (temp, directory))
+        journal.log("RECOVERED %s (original snapshot unavailable; listing integrity not compared)" % directory)
 
 
 def main(argv=None):
@@ -257,7 +266,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
 
-    if not os.path.isdir(root):
+    recoverable_sibling = args.recover and os.path.isdir(root + SUFFIX)
+
+    if not os.path.isdir(root) and not recoverable_sibling:
         print("not a directory: %s" % root)
         return 2
 

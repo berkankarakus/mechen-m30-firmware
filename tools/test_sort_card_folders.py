@@ -100,6 +100,76 @@ class SortTests(unittest.TestCase):
         self.assertEqual(sc.leftovers(self.root), [])
         self.assertEqual(listing(self.root), before)
 
+    def test_target_directory_recovery_finds_its_sibling_temp(self):
+        target = os.path.join(self.root, "target")
+        os.mkdir(target)
+        make_tree(target, {"z.mp3": 1, "a.mp3": 2, "m.mp3": 3})
+        before = listing(target)
+        real = os.rename
+        real_listdir = os.listdir
+        calls = {"count": 0}
+
+        def unsorted_target_listing(path):
+            if os.fspath(path) == target:
+                return ["z.mp3", "m.mp3", "a.mp3"]
+
+            return real_listdir(path)
+
+        def fail_second_move(source, destination):
+            calls["count"] += 1
+
+            if calls["count"] == 2:
+                raise OSError("simulated interruption")
+
+            real(source, destination)
+
+        with mock.patch("os.listdir", side_effect=unsorted_target_listing):
+            with mock.patch("os.rename", side_effect=fail_second_move):
+                with self.assertRaises(OSError):
+                    sc.main([target, "--apply", "--no-recurse"])
+
+        self.assertEqual(sc.leftovers(target), [target + sc.SUFFIX])
+        self.assertEqual(sc.main([target]), 2)
+        self.assertEqual(sc.main([target, "--recover"]), 0)
+        self.assertEqual(sc.leftovers(target), [])
+        self.assertEqual(listing(target), before)
+
+    def test_recovery_restores_target_removed_before_final_swap(self):
+        target = os.path.join(self.root, "target")
+        os.mkdir(target)
+        make_tree(target, {"z.mp3": 1, "a.mp3": 2, "m.mp3": 3})
+        before = listing(target)
+        real_rename = os.rename
+        real_listdir = os.listdir
+
+        def unsorted_target_listing(path):
+            if os.fspath(path) == target:
+                names = real_listdir(path)
+
+                if set(names) == {"z.mp3", "m.mp3", "a.mp3"}:
+                    return ["z.mp3", "m.mp3", "a.mp3"]
+
+                return names
+
+            return real_listdir(path)
+
+        def fail_final_swap(source, destination):
+            if source == target + sc.SUFFIX and destination == target:
+                raise OSError("simulated interruption after target removal")
+
+            real_rename(source, destination)
+
+        with mock.patch("os.listdir", side_effect=unsorted_target_listing):
+            with mock.patch("os.rename", side_effect=fail_final_swap):
+                with self.assertRaises(OSError):
+                    sc.main([target, "--apply", "--no-recurse"])
+
+        self.assertFalse(os.path.exists(target))
+        self.assertEqual(sc.leftovers(target), [target + sc.SUFFIX])
+        self.assertEqual(sc.main([target, "--recover"]), 0)
+        self.assertEqual(listing(target), before)
+        self.assertEqual(sc.leftovers(target), [])
+
     def test_partner_move_of_appledouble_is_tolerated(self):
         make_tree(self.root, {"C/a.mp3": 7, "C/._a.mp3": 3, "C/b.mp3": 9, "C/._b.mp3": 2})
         before = listing(self.root)
