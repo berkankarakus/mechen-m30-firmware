@@ -790,3 +790,5 @@ what the diagnostic firmware dumps into records 1 and 2.
   predicts, and the list screens have been checked by browsing, not exhaustively. The other
   4,000 literals in `music.ap` are an audio sample-rate table and a millisecond timeout, not
   library limits.
+
+Correction (2026-12-17, see `findings-sdk-libc-vfs-match.md`): in the stub table above, file-system op `8` is remove (`vfs_file_dir_remove(name, FS_FILE)`), not change dir, and op `0x13` is the attribute change (`vfs_file_attralter`, `2` = hidden), not set size. `0x2f` and `0x7c` are mode characters of op 0 (`vfs_cd`), not separate ops. Shapes verified against the PD196 SDK headers and M30 call sites.
