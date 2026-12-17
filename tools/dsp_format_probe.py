@@ -203,8 +203,13 @@ def report_entry_table(members):
     print("== Entry table at DSP 0x20000 (admp3.dsp), halfword values as (value, next)")
     blob = segment_bytes(members["admp3.dsp"], ENTRY_TABLE_ADDRESS)
     halfwords = struct.unpack("<%dH" % (len(blob) // 2), blob)
-    pairs = [(i, halfwords[i], halfwords[i + 1]) for i in range(0, len(halfwords) - 1) if halfwords[i + 1] == 0x0E00]
+    pairs = [
+        (i, halfwords[i], halfwords[i + 1])
+        for i in range(0, len(halfwords) - 1, 2)
+        if halfwords[i + 1] == 0x0E00
+    ]
     code = segment_bytes(members["admp3.dsp"], 0x29000)
+    mapped_targets = []
 
     for index, value, _ in pairs:
         target = ENTRY_TABLE_ADDRESS + value * 2
@@ -212,7 +217,151 @@ def report_entry_table(members):
         inside = 0 <= relative < len(code)
         print(f"  halfword {index:3d}: {value:04x} 0e00 -> DSP byte {target:#x} (inside code: {inside})")
 
+        if inside:
+            mapped_targets.append(relative)
+
+    for width in (3, 4, 8):
+        alignment_counts = collections.Counter(target % width for target in mapped_targets)
+        print(f"  candidate target offset mod {width}: {dict(sorted(alignment_counts.items()))}")
+
     print(f"  tail halfword 142 = {halfwords[142]:04x}; (0x29000 - 0x20000) / 2 = {(0x29000 - 0x20000) // 2:04x}")
+
+
+def report_entry_target_alignment(members):
+    print("== Candidate entry-target byte alignment across DSP images")
+    print("  mapping hypothesis: target = 0x20000 + entry_value * 2")
+
+    for name, data in sorted(members.items()):
+        table = segment_bytes(data, ENTRY_TABLE_ADDRESS)
+        code = segment_bytes(data, 0x29000)
+
+        if table is None or code is None:
+            continue
+
+        halfwords = struct.unpack("<%dH" % (len(table) // 2), table)
+        mapped_offsets = []
+        outside_code = 0
+
+        for index in range(0, len(halfwords) - 1, 2):
+            if halfwords[index + 1] != 0x0E00:
+                continue
+
+            target = ENTRY_TABLE_ADDRESS + halfwords[index] * 2
+            relative = target - 0x29000
+
+            if 0 <= relative < len(code):
+                mapped_offsets.append(relative)
+            else:
+                outside_code += 1
+
+        if not mapped_offsets:
+            continue
+
+        alignments = []
+
+        for width in (3, 4):
+            counts = collections.Counter(offset % width for offset in mapped_offsets)
+            alignments.append(f"mod{width}={dict(sorted(counts.items()))}")
+
+        print(
+            f"  {name}: candidate-mapped={len(mapped_offsets)} outside-code={outside_code}; "
+            + "; ".join(alignments)
+        )
+
+
+def report_entry_prefixes(members):
+    """Compare candidate entry prefixes with every halfword-aligned code position."""
+    print("== Candidate entry prefixes versus all halfword-aligned code positions")
+    print("  mapping hypothesis: target = 0x20000 + entry_value * 2")
+
+    target_prefixes = collections.Counter()
+    code_prefixes = collections.Counter()
+    target_count = 0
+    code_position_count = 0
+
+    for name, data in sorted(members.items()):
+        table = segment_bytes(data, ENTRY_TABLE_ADDRESS)
+        code = segment_bytes(data, 0x29000)
+
+        if table is None or code is None:
+            continue
+
+        table_halfwords = struct.unpack("<%dH" % (len(table) // 2), table)
+        code_halfwords = struct.unpack("<%dH" % (len(code) // 2), code[: len(code) // 2 * 2])
+
+        for offset in range(len(code_halfwords) - 3):
+            code_prefixes[code_halfwords[offset : offset + 4]] += 1
+            code_position_count += 1
+
+        for index in range(0, len(table_halfwords) - 1, 2):
+            if table_halfwords[index + 1] != 0x0E00:
+                continue
+
+            target = ENTRY_TABLE_ADDRESS + table_halfwords[index] * 2
+            relative = target - 0x29000
+
+            if relative < 0 or relative + 8 > len(code):
+                continue
+
+            halfword_offset = relative // 2
+            prefix = code_halfwords[halfword_offset : halfword_offset + 4]
+            target_prefixes[prefix] += 1
+            target_count += 1
+
+    print(f"  mapped entries with 8 bytes available: {target_count}")
+    print(f"  all code positions sampled: {code_position_count}")
+
+    for prefix, target_hits in target_prefixes.most_common(12):
+        code_hits = code_prefixes[prefix]
+        target_rate = target_hits / target_count
+        code_rate = code_hits / code_position_count
+        enrichment = target_rate / code_rate if code_rate else float("inf")
+        signature = " ".join(f"{halfword:04x}" for halfword in prefix)
+        print(
+            f"  {signature}: entries={target_hits}, code-occurrences={code_hits}, "
+            f"entry-rate={target_rate:.3%}, code-rate={code_rate:.4%}, "
+            f"enrichment={enrichment:.1f}x"
+        )
+
+
+def report_entry_address_scale_candidates(members):
+    print("== Entry-table target mapping candidates by code-range coverage")
+    print("  coverage is a structural clue only; it does not prove the target address ABI")
+
+    for base in (0x20000, 0x29000, 0x2A000):
+        for scale in (1, 2, 3, 4):
+            total = 0
+            inside = 0
+            images_with_hits = 0
+
+            for data in members.values():
+                table = segment_bytes(data, ENTRY_TABLE_ADDRESS)
+                code = segment_bytes(data, 0x29000)
+
+                if table is None or code is None:
+                    continue
+
+                halfwords = struct.unpack("<%dH" % (len(table) // 2), table)
+                image_inside = 0
+
+                for index in range(0, len(halfwords) - 1, 2):
+                    if halfwords[index + 1] != 0x0E00:
+                        continue
+
+                    total += 1
+                    relative = base + halfwords[index] * scale - 0x29000
+
+                    if 0 <= relative < len(code):
+                        inside += 1
+                        image_inside += 1
+
+                if image_inside:
+                    images_with_hits += 1
+
+            print(
+                f"  base=0x{base:05x} scale={scale}: "
+                f"{inside}/{total} entries in code across {images_with_hits} images"
+            )
 
 
 def report_ima_anchors(members):
@@ -294,6 +443,184 @@ def report_data_pointer_pairs(members):
                 )
 
 
+def candidate_data_target(segments, halfword):
+    target = ENTRY_TABLE_ADDRESS + halfword * 2
+    matches = []
+
+    for _, size, address in segments:
+        if address in CODE_ADDRESSES or address == ENTRY_TABLE_ADDRESS:
+            continue
+
+        if address <= target < address + size:
+            matches.append((address, target - address, target))
+
+    if len(matches) == 1:
+        return matches[0]
+
+    return None
+
+
+def data_tail_at_address(members, name, segment_address, target_address):
+    for file_offset, segment_size, address in read_segments(members[name]):
+        if address != segment_address:
+            continue
+
+        relative = target_address - address
+
+        if relative < 0 or relative >= segment_size:
+            return None
+
+        return members[name][file_offset + relative:file_offset + segment_size]
+
+    return None
+
+
+def report_correlated_data_halfwords(members):
+    """Report aligned halfwords mapping into matching data-section offsets."""
+    print("== Correlated halfwords near shared code blocks (instruction boundaries unknown)")
+    code_images = {}
+    segment_tables = {}
+
+    for name, data in members.items():
+        segments = read_segments(data)
+        segment_tables[name] = segments
+
+        for file_offset, size, address in segments:
+            if address not in CODE_ADDRESSES or size <= BLOCK_MINIMUM:
+                continue
+
+            code_images[(name, address)] = data[file_offset : file_offset + size]
+
+    candidates = set()
+
+    for first, second in itertools.combinations(code_images, 2):
+        first_name, first_base = first
+        second_name, second_base = second
+
+        if first_base != second_base:
+            continue
+
+        first_code = code_images[first]
+        second_code = code_images[second]
+        first_halfwords = struct.unpack(
+            "<%dH" % (len(first_code) // 2), first_code[: len(first_code) // 2 * 2]
+        )
+        second_halfwords = struct.unpack(
+            "<%dH" % (len(second_code) // 2), second_code[: len(second_code) // 2 * 2]
+        )
+
+        for _, _, first_start, second_start, block_size in common_blocks(
+            {first_name: first_code, second_name: second_code}
+        ):
+            shift = second_start - first_start
+
+            first_pc = (first_start + 1) & ~1
+            block_end = first_start + block_size
+
+            while first_pc + 8 <= block_end:
+                second_pc = first_pc + shift
+                first_index = first_pc // 2
+                second_index = second_pc // 2
+
+                if first_pc >= first_start + 4 and (
+                    first_halfwords[first_index - 2:first_index]
+                    == second_halfwords[second_index - 2:second_index]
+                    and first_halfwords[first_index + 2:first_index + 4]
+                    == second_halfwords[second_index + 2:second_index + 4]
+                ):
+                    opcode = first_halfwords[first_index]
+                    first_operand = first_halfwords[first_index + 1]
+                    second_operand = second_halfwords[second_index + 1]
+
+                    if opcode == second_halfwords[second_index] and first_operand != second_operand:
+                        first_target = candidate_data_target(
+                            segment_tables[first_name], first_operand
+                        )
+                        second_target = candidate_data_target(
+                            segment_tables[second_name], second_operand
+                        )
+
+                        if first_target is not None and second_target is not None:
+                            first_segment, first_relative, first_address = first_target
+                            second_segment, second_relative, second_address = second_target
+
+                            if first_relative == second_relative:
+                                first_data = data_tail_at_address(
+                                    members,
+                                    first_name,
+                                    first_segment,
+                                    first_address,
+                                )
+                                second_data = data_tail_at_address(
+                                    members,
+                                    second_name,
+                                    second_segment,
+                                    second_address,
+                                )
+
+                                if first_data is not None and second_data is not None:
+                                    comparable_size = min(len(first_data), len(second_data))
+                                    matching_size = 0
+
+                                    while (
+                                        matching_size < comparable_size
+                                        and first_data[matching_size] == second_data[matching_size]
+                                    ):
+                                        matching_size += 1
+
+                                    if matching_size >= 16:
+                                        candidates.add((
+                                            first_name,
+                                            second_name,
+                                            first_base,
+                                            first_pc,
+                                            second_pc,
+                                            opcode,
+                                            first_operand,
+                                            second_operand,
+                                            first_segment,
+                                            second_segment,
+                                            first_relative,
+                                            first_address,
+                                            second_address,
+                                            matching_size,
+                                        ))
+
+                first_pc += 2
+
+    print(
+        "  candidates with matching surrounding halfwords and data-section offset: "
+        f"{len(candidates)}"
+    )
+
+    for candidate in sorted(candidates):
+        (
+            first_name,
+            second_name,
+            code_base,
+            first_pc,
+            second_pc,
+            opcode,
+            first_operand,
+            second_operand,
+            first_segment,
+            second_segment,
+            relative,
+            first_address,
+            second_address,
+            matching_size,
+        ) = candidate
+        print(
+            f"  {first_name}:{code_base + first_pc:#x} / "
+            f"{second_name}:{code_base + second_pc:#x}: "
+            f"{opcode:04x} {first_operand:04x}/{second_operand:04x} -> "
+            f"{first_address:#x}/{second_address:#x}; "
+            f"data segments {first_segment:#x}/{second_segment:#x} "
+            f"+{relative:#x}; matching data prefix {matching_size:#x} bytes; "
+            "instruction boundaries remain unknown"
+        )
+
+
 def report_ima_constants(members):
     print("== Constants near the IMA table operands in aewav.dsp code")
     code = segment_bytes(members["aewav.dsp"], 0x29000)
@@ -335,17 +662,15 @@ def report_address_operands(code):
     """Walk each common block's diagonal outward and collect address-like operands."""
     print("== Halfword before address-like operands (delta * 2 equals image shift)")
     blocks = common_blocks(code)
-    image_shifts = collections.defaultdict(set)
-
-    for first, second, i, j, _ in blocks:
-        image_shifts[(first, second)].add(j - i)
 
     halfwords = {
         name: struct.unpack("<%dH" % (len(blob) // 2), blob[: len(blob) // 2 * 2])
         for name, blob in code.items()
     }
     before = collections.Counter()
+    examples = collections.defaultdict(list)
     seen = set()
+    relocated_operand_count = 0
 
     for first, second, i, j, length in blocks:
         shift = j - i
@@ -356,7 +681,7 @@ def report_address_operands(code):
         a, b = halfwords[first], halfwords[second]
 
         for direction in (1, -1):
-            position = i // 2 + (length // 2 if direction == 1 else -1)
+            position = (i + length + 1) // 2 if direction == 1 else i // 2 - 1
             differences = []
 
             for step in range(400):
@@ -378,11 +703,38 @@ def report_address_operands(code):
                     seen.add(key)
                     delta = signed16((b[index_b] - a[index_a]) & 0xFFFF)
 
-                    if any(delta * 2 in (value, -value) for value in image_shifts[(first, second)]):
-                        before[a[index_a - 1]] += 1
+                    if delta * 2 == shift:
+                        relocated_operand_count += 1
+                        opcode = a[index_a - 1]
+                        if opcode == b[index_b - 1]:
+                            before[opcode] += 1
+                            examples[opcode].append((
+                                first,
+                                second,
+                                index_a * 2,
+                                index_b * 2,
+                                opcode,
+                                a[index_a],
+                                b[index_b],
+                                shift,
+                            ))
 
-    print(f"  {sum(before.values())} operands, {len(before)} distinct preceding halfwords")
+    print(
+        f"  {relocated_operand_count} relocated halfwords; "
+        f"{sum(before.values())} have the same preceding halfword "
+        f"({len(before)} candidates)"
+    )
     print("  top:", ", ".join(f"{value:04x} x{count}" for value, count in before.most_common(8)))
+
+    for opcode, count in before.most_common(8):
+        print(f"  candidate {opcode:04x}: {count} matching relocations; examples:")
+        for first, second, offset_a, offset_b, _, operand_a, operand_b, shift in examples[opcode][:3]:
+            print(
+                f"    {first}+0x{offset_a - 2:x} [{opcode:04x} {operand_a:04x}] / "
+                f"{second}+0x{offset_b - 2:x} [{opcode:04x} {operand_b:04x}], "
+                f"code-shift={shift:+#x}, "
+                f"operand-delta={signed16((operand_b - operand_a) & 0xffff):+#x}"
+            )
 
 
 def report_operand_family(members):
@@ -500,8 +852,12 @@ if __name__ == "__main__":
     report_slot_parity(members)
     report_blocks(code)
     report_entry_table(members)
+    report_entry_target_alignment(members)
+    report_entry_prefixes(members)
+    report_entry_address_scale_candidates(members)
     report_ima_anchors(members)
     report_data_pointer_pairs(members)
+    report_correlated_data_halfwords(members)
     report_ima_constants(members)
     report_operand_diversity(code)
     report_address_operands(code)
