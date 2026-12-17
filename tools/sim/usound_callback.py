@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import struct
+from typing import Protocol
 
 from driver_bank_table import FarTarget
 from kernel_ops import (
@@ -32,6 +33,8 @@ from kernel_ops import (
 
 
 LIBC_MODULE_ID = 0x10
+LIBC_MEMCPY = 0
+LIBC_MEMSET = 1
 KERNEL_MODULE_ID = 0x0F
 UDISK_MODULE_ID = 0x01
 MODULE_40_ID = 0x40
@@ -44,6 +47,14 @@ OBSERVED_MODULE_IDS = frozenset({
 EXCEPTION_EPC_SAVE_ADDRESS = 0x00013DD8
 EXCEPTION_RA_SAVE_ADDRESS = 0x00013DDC
 EXCEPTION_HANDLER_TARGET = 0xBFC06D6C
+
+
+class MemoryAccess(Protocol):
+    def read(self, address: int, size: int) -> bytes:
+        ...
+
+    def write(self, address: int, data: bytes) -> None:
+        ...
 
 
 @dataclass(frozen=True)
@@ -129,6 +140,15 @@ class Break0Call:
     args: tuple[int, int, int, int]
     exception: Break0ExceptionContext | None = None
     kernel_event: KernelOpEvent | None = None
+
+
+@dataclass(frozen=True)
+class LibcMemoryEvent:
+    operation: int
+    destination: int
+    operand: int
+    length: int
+    label: str
 
 
 @dataclass
@@ -290,11 +310,45 @@ class FirmwareBreak0Boundary:
     def libc_module_call_count(self) -> int:
         return sum(call.module_id == LIBC_MODULE_ID for call in self.calls)
 
-    def service_effect(self, call: Break0Call) -> None:
-        """Reject service execution when the module operation is unresolved."""
+    def service_effect(
+        self,
+        call: Break0Call,
+        *,
+        memory: MemoryAccess | None = None,
+    ) -> LibcMemoryEvent | None:
+        """Apply only the SDK-matched libc memory operations with supplied memory."""
 
         if call.module_id not in OBSERVED_MODULE_IDS:
             raise ValueError(f"unknown firmware module: 0x{call.module_id:x}")
+
+        if call.module_id == LIBC_MODULE_ID:
+            if memory is None:
+                raise NotImplementedError("libc memory effect requires an explicit memory model")
+
+            destination, operand, length, operation = call.args
+
+            if operation == LIBC_MEMCPY:
+                data = memory.read(operand, length)
+                if len(data) != length:
+                    raise ValueError("libc memcpy source returned fewer bytes than requested")
+
+                memory.write(destination, data)
+                label = "synthetic=libc-memcpy;operation-name=SDK-match;M30-binding=inference"
+
+            elif operation == LIBC_MEMSET:
+                memory.write(destination, bytes((operand & 0xFF,)) * length)
+                label = "synthetic=libc-memset;operation-name=SDK-match;M30-binding=inference"
+
+            else:
+                raise NotImplementedError(f"libc operation 0x{operation:x} is unresolved")
+
+            return LibcMemoryEvent(
+                operation=operation,
+                destination=destination,
+                operand=operand,
+                length=length,
+                label=label,
+            )
 
         raise NotImplementedError(
             f"module service effect for module 0x{call.module_id:x} is unresolved"

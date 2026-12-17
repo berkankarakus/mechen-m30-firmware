@@ -12,8 +12,10 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Execute the real USB Audio producer and verify ring wrapping for 16/24-bit packets. */
 public class RunUsoundIsoRingProbe extends GhidraScript {
@@ -173,10 +175,27 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         int fillOverride,
         int sampleRateHz
     ) throws Exception {
+        int[] packetLengths = new int[pkts];
+        Arrays.fill(packetLengths, pktLen);
+        mode(label, flag, packetLengths, expectedDmaPacketIndex, fillOverride, sampleRateHz);
+    }
+
+    void mode(
+        String label,
+        int flag,
+        int[] packetLengths,
+        int expectedDmaPacketIndex,
+        int fillOverride,
+        int sampleRateHz
+    ) throws Exception {
+        need(packetLengths.length > 0, label + ": packet schedule must not be empty");
+        int pkts = packetLengths.length;
+        int firstPacketLength = packetLengths[0];
         EmulatorHelper e = fresh();
         try {
             stageFillOverride = fillOverride;
             e.writeRegister("a0", DATA + 0x20);
+            w8(e, FLAG24, flag);
             traps.clear();
             run(e, SETUP, false, null);
             for (String t : traps) println("ISO SETUP-TRAP " + t);
@@ -217,23 +236,24 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 ));
             }
 
-            w8(e, FLAG24, flag);
             // control: event bit clear -> no producer
             w8(e, 0xc0080191L, 0);
             Map<String,Integer> c0 = run(e, 0xbfc31114L, false, null);
             println(String.format("ISO %s control event-bit-clear: producer-entries=%d", label, c0.getOrDefault("producer FUN_bfc30dc4", 0)));
 
-            if (flag == 1 && pktLen % 4 != 0) {
+            if (flag == 1 && firstPacketLength % 4 != 0) {
                 // Seed the unread tail after the control call; only the packet path can clear it.
-                int readLength = (pktLen >> 2) * 4;
+                int readLength = (firstPacketLength >> 2) * 4;
                 w8(e, STAGE + readLength, 0x3c);
                 w8(e, STAGE + readLength + 1, 0x5a);
             }
 
             int dmaAt = -1; int wraps = 0; int bad = 0;
+            boolean loggedPartialPacket = false;
             List<String> firstOrder = new ArrayList<>();
             Map<String,Integer> total = new LinkedHashMap<>();
             for (int p = 0; p < pkts; p++) {
+                int pktLen = packetLengths[p];
                 w8(e, 0xc0080191L, 2);          // synthetic USB event bit
                 w8(e, 0xc008000bL, 2);          // synthetic FIFO-status bit polled by producer
                 w8(e, 0xc008018cL, 0x40);       // synthetic bit tested by poll helper
@@ -241,13 +261,18 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 w8(e, 0xc0080009L, (pktLen >> 8) & 0xff);
                 long off = rd32(e, WOFF);
                 long startStream = streamPos;
-                Map<String,Integer> c = run(e, 0xbfc31114L, p == 0, p == 0 ? firstOrder : null);
+                boolean inspectPacketOrder = p == 0 || (flag == 1 && pktLen % 4 != 0);
+                List<String> packetOrder = inspectPacketOrder ? new ArrayList<>() : null;
+                Map<String,Integer> c = run(e, 0xbfc31114L, inspectPacketOrder, packetOrder);
+                if (p == 0) {
+                    firstOrder.addAll(packetOrder);
+                }
                 for (var en : c.entrySet()) total.merge(en.getKey(), en.getValue(), Integer::sum);
-                if (p == 0 && flag == 1 && pktLen % 4 != 0) {
+                if (flag == 1 && pktLen % 4 != 0) {
                     int fillIndex = -1;
                     int fifoIndex = -1;
-                    for (int index = 0; index < firstOrder.size(); index++) {
-                        String call = firstOrder.get(index);
+                    for (int index = 0; index < packetOrder.size(); index++) {
+                        String call = packetOrder.get(index);
                         if (call.startsWith("stage fill @")) {
                             fillIndex = index;
                         }
@@ -290,16 +315,18 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
                 byte[] got = new byte[adv];
                 for (int j = 0; j < adv; j++) got[j] = rd(e, RING + ((off + j) % RINGSZ), 1)[0];
                 for (int j = 0; j < adv; j++) if (got[j] != exp[j]) ok = false;
-                if (p == 0 && flag == 1 && pktLen % 4 != 0) {
+                if (flag == 1 && pktLen % 4 != 0 && !loggedPartialPacket) {
                     println(String.format(
-                        "ISO %s first-packet final-group=%02x %02x %02x %02x source-fill=%s",
+                        "ISO %s packet=%d final-group=%02x %02x %02x %02x source-fill=%s",
                         label,
+                        p,
                         got[adv - 4] & 0xff,
                         got[adv - 3] & 0xff,
                         got[adv - 2] & 0xff,
                         got[adv - 1] & 0xff,
                         stageFillOverride < 0 ? "module-argument" : String.format("synthetic-0x%02x", stageFillOverride)
                     ));
+                    loggedPartialPacket = true;
                 }
                 if (!ok) { bad++; if (bad == 1) { StringBuilder g = new StringBuilder(), x = new StringBuilder(); for (int j = 0; j < 16; j++) { g.append(String.format("%02x ", got[j])); x.append(String.format("%02x ", exp[j])); } println("ISO " + label + " first-mismatch pkt " + p + " got: " + g + " exp: " + x + " startStream=" + startStream + " streamPos=" + streamPos); } }
                 if (newOff < off) { wraps++; println(String.format("ISO %s wrap at packet %d: write offset 0x%x -> 0x%x (advance %d)", label, p, off, newOff, adv)); }
@@ -312,8 +339,22 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
             println(String.format("ISO %s e12=%d", label, rd(e, 0x9fc33e12L, 1)[0]));
             for (String s : firstOrder) println("ISO " + label + " first-packet call order: " + s);
             println("ISO " + label + " totals " + total);
-            println(String.format("ISO %s result: packets=%d pktLen=%d ring-advance/pkt=%d dma-at=%d wraps=%d byte-mismatch-packets=%d mod10-calls=%d",
-                label, pkts, pktLen, flag == 1 ? (int) (((long) pktLen * 4L * 0xaaaaaaabL) >>> 33) : pktLen, dmaAt, wraps, bad, mod10calls));
+            Set<Integer> packetSizes = new LinkedHashSet<>();
+            for (int packetLength : packetLengths) {
+                packetSizes.add(packetLength);
+            }
+            String packetSizeSummary = packetSizes.size() == 1
+                ? Integer.toString(packetSizes.iterator().next())
+                : packetSizes.toString();
+            Map<Integer, Integer> advancesByPacketSize = new LinkedHashMap<>();
+            for (int packetLength : packetSizes) {
+                int ringAdvance = flag == 1
+                    ? (int)(((long)packetLength * 4L * 0xaaaaaaabL) >>> 33)
+                    : packetLength;
+                advancesByPacketSize.put(packetLength, ringAdvance);
+            }
+            println(String.format("ISO %s result: packets=%d pktLen=%s ring-advance-by-size=%s dma-at=%d wraps=%d byte-mismatch-packets=%d mod10-calls=%d",
+                label, pkts, packetSizeSummary, advancesByPacketSize, dmaAt, wraps, bad, mod10calls));
             println(String.format("ISO %s evt-write 0xc0080400=0x%02x 0xc0080191=0x%02x", label, rd(e, 0xc0080400L, 1)[0] & 0xff, rd(e, 0xc0080191L, 1)[0] & 0xff));
             need(c0.getOrDefault("producer FUN_bfc30dc4", 0) == 0,
                 label + ": producer ran with the event bit clear");
@@ -345,25 +386,35 @@ public class RunUsoundIsoRingProbe extends GhidraScript {
         streamPos = 0; mod10calls = 0;
         mode("16bit-len200", 0, 200, 150, 70, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("16bit-44100Hz-len192", 0, 192, 150, 73, -1, 44_100);
-        streamPos = 0; mod10calls = 0;
         mode("16bit-48000Hz-len192", 0, 192, 150, 73, -1, 48_000);
         streamPos = 0; mod10calls = 0;
-        mode("16bit-96000Hz-len192", 0, 192, 150, 73, -1, 96_000);
+        mode("forced-16bit-96000Hz-len384", 0, 384, 74, 36, -1, 96_000);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len288", 1, 288, 80, 18, -1, -1);
+        int[] sixteenBit44100 = new int[160];
+        for (int packet = 0; packet < sixteenBit44100.length; packet++) {
+            sixteenBit44100[packet] = packet % 10 == 9 ? 180 : 176;
+        }
+        mode("forced-16bit-44100Hz-10ms-packet-pattern", 0, sixteenBit44100, 79, -1, 44_100);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len576", 1, 576, 50, 9, -1, -1);
+        mode("forced-24bit-48000Hz-len288", 1, 288, 80, 18, -1, 48_000);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len270", 1, 270, 90, 19, -1, -1);
+        mode("24bit-96000Hz-len576", 1, 576, 50, 9, -1, 96_000);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5, -1);
+        mode("forced-24bit-len270", 1, 270, 90, 19, -1, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-95frames-len570", 1, 570, 38, 9, -1, -1);
+        mode("forced-24bit-len270-fill-a5", 1, 270, 90, 19, 0xa5, -1);
         streamPos = 0; mod10calls = 0;
-        mode("24bit-97frames-len582", 1, 582, 37, 9, -1, -1);
+        int[] twentyFourBit44100 = new int[80];
+        for (int packet = 0; packet < twentyFourBit44100.length; packet++) {
+            twentyFourBit44100[packet] = packet % 10 == 9 ? 270 : 264;
+        }
+        mode("forced-24bit-44100Hz-10ms-packet-pattern", 1, twentyFourBit44100, 19, -1, 44_100);
+        streamPos = 0; mod10calls = 0;
+        mode("forced-24bit-95frames-len570", 1, 570, 38, 9, -1, -1);
+        streamPos = 0; mod10calls = 0;
+        mode("forced-24bit-97frames-len582", 1, 582, 37, 9, -1, -1);
         println("ISO hits 318f4="+hits318f4+" 31908="+hits31908+" 31902="+hits31902);
         println("USOUND ISO RING PROBE PASS driver-sha256=" + EXPECTED_SHA256
-            + " cases=11 real-mips16=1 fifo-mmio-kernel-services=synthetic");
+            + " cases=12 real-mips16=1 fifo-mmio-kernel-services=synthetic");
     }
 }

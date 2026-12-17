@@ -19,12 +19,26 @@ from test_kernel_ops import load_kernel
 from usound_callback import (
     FirmwareBreak0Boundary,
     KERNEL_MODULE_ID,
+    LIBC_MEMCPY,
+    LIBC_MEMSET,
     LIBC_MODULE_ID,
     MODULE_40_ID,
     UDISK_MODULE_ID,
     Break0ExceptionContext,
     UsoundCallbackBoundary,
 )
+
+
+class ByteMemory:
+    def __init__(self) -> None:
+        self._bytes: dict[int, int] = {}
+
+    def read(self, address: int, size: int) -> bytes:
+        return bytes(self._bytes.get(address + offset, 0) for offset in range(size))
+
+    def write(self, address: int, data: bytes) -> None:
+        for offset, value in enumerate(data):
+            self._bytes[address + offset] = value
 
 
 class UsoundCallbackBoundaryTests(unittest.TestCase):
@@ -309,6 +323,42 @@ class UsoundCallbackBoundaryTests(unittest.TestCase):
         call = boundary.trap(LIBC_MODULE_ID, (0, 0, 0, 0))
         with self.assertRaises(NotImplementedError):
             boundary.service_effect(call)
+
+    def test_libc_memcpy_applies_only_with_an_explicit_memory_model(self) -> None:
+        boundary = UsoundCallbackBoundary()
+        memory = ByteMemory()
+        memory.write(0x1000, b"M30!")
+        call = boundary.trap(LIBC_MODULE_ID, (0x2000, 0x1000, 4, LIBC_MEMCPY))
+
+        event = boundary.service_effect(call, memory=memory)
+
+        self.assertEqual(memory.read(0x2000, 4), b"M30!")
+        self.assertEqual(event.operation, LIBC_MEMCPY)
+        self.assertEqual(
+            event.label,
+            "synthetic=libc-memcpy;operation-name=SDK-match;M30-binding=inference",
+        )
+
+    def test_libc_memset_uses_the_low_byte_of_the_fill_argument(self) -> None:
+        boundary = UsoundCallbackBoundary()
+        memory = ByteMemory()
+        call = boundary.trap(LIBC_MODULE_ID, (0x3000, 0x1234, 4, LIBC_MEMSET))
+
+        event = boundary.service_effect(call, memory=memory)
+
+        self.assertEqual(memory.read(0x3000, 4), bytes((0x34,)) * 4)
+        self.assertEqual(event.operation, LIBC_MEMSET)
+        self.assertEqual(
+            event.label,
+            "synthetic=libc-memset;operation-name=SDK-match;M30-binding=inference",
+        )
+
+    def test_unknown_libc_operation_stays_unimplemented(self) -> None:
+        boundary = UsoundCallbackBoundary()
+        call = boundary.trap(LIBC_MODULE_ID, (0, 0, 0, 2))
+
+        with self.assertRaisesRegex(NotImplementedError, "operation 0x2"):
+            boundary.service_effect(call, memory=ByteMemory())
 
     def test_rejects_unknown_module_id(self) -> None:
         boundary = UsoundCallbackBoundary()
