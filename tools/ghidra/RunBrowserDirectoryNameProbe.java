@@ -10,6 +10,8 @@ import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 import java.io.ByteArrayInputStream;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 
 public class RunBrowserDirectoryNameProbe extends GhidraScript {
     private static final long ENTRY = 0x71352820L;
@@ -74,12 +76,25 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
         return bytes;
     }
 
+    private byte[] short83Name(int row) {
+        String rawName = String.format("F%07dTXT", row);
+        byte[] bytes = new byte[12];
+        for (int index = 0; index < rawName.length(); index++) {
+            bytes[index] = (byte)rawName.charAt(index);
+        }
+        return bytes;
+    }
+
     private long word(EmulatorHelper emu, long address) throws Exception {
         byte[] bytes = emu.readMemory(addr(address), 4);
         return (bytes[0] & 0xffL)
             | ((bytes[1] & 0xffL) << 8)
             | ((bytes[2] & 0xffL) << 16)
             | ((bytes[3] & 0xffL) << 24);
+    }
+
+    private long register(EmulatorHelper emu, String name) throws Exception {
+        return emu.readRegister(name).longValue() & 0xffffffffL;
     }
 
     private String hex(long value) {
@@ -202,6 +217,9 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
         long converterRow = 0;
         long converterContext = 0;
         long converterLimit = 0;
+        List<Long> filesystemIndices = new ArrayList<>();
+        List<String> databaseArguments = new ArrayList<>();
+        List<String> filesystemArguments = new ArrayList<>();
         try {
             emu.registerCallOtherCallback("setISAMode", new BreakCallBack() {
                 @Override public boolean pcodeCallback(PcodeOpRaw op) { return true; }
@@ -232,9 +250,11 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
                             byte[] rowSlot = emu.readMemory(addr(NAME + row * 0x32L), 0x32);
                             String rowHex = hex(rowSlot);
                             if ("short83".equals(providerCase)) {
-                                byte[] expected = {'F', 'I', 'L', 'E', '.', 'T', 'X', 'T', 0};
-                                for (int i = 0; i < expected.length; i++) {
-                                    if (rowSlot[i] != expected[i])
+                                String rawName = String.format("F%07dTXT", row + 1);
+                                String expectedName = rawName.substring(0, 8)
+                                    + "." + rawName.substring(8) + "\0";
+                                for (int index = 0; index < expectedName.length(); index++) {
+                                    if (rowSlot[index] != (byte)expectedName.charAt(index))
                                         throw new Exception("short 8.3 formatter mismatch row="
                                             + row + " bytes=" + rowHex);
                                 }
@@ -283,7 +303,7 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
                         ));
                     }
                     println(String.format(
-                        "BROWSER DIRECTORY NAME PASS read-result=%d provider-case=%s current=%d start=%d rows=%d steps=%d db-calls=%d fs-calls=%d converter-calls=%d row-stride=0xc slot=0x32 fs-length=%d fs-mode=%d converter-limit=0x%x name-bytes=%s slot-bytes=%s",
+                        "BROWSER DIRECTORY NAME PASS read-result=%d provider-case=%s current=%d start=%d rows=%d steps=%d db-calls=%d fs-calls=%d converter-calls=%d filesystem-indices=%s final-current=%d db-args=%s fs-args=%s row-stride=0xc slot=0x32 fs-length=%d fs-mode=%d converter-limit=0x%x name-bytes=%s slot-bytes=%s",
                         readResult,
                         providerCase,
                         currentIndex,
@@ -293,6 +313,10 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
                         databaseCalls,
                         filesystemCalls,
                         converterCalls,
+                        filesystemIndices,
+                        word(emu, CURRENT),
+                        databaseArguments,
+                        filesystemArguments,
                         filesystemLength,
                         filesystemMode,
                         converterLimit,
@@ -303,21 +327,28 @@ public class RunBrowserDirectoryNameProbe extends GhidraScript {
                 }
                 if (base == DB_STUB) {
                     databaseCalls++;
+                    databaseArguments.add(String.format("%08x/%08x/%08x/%08x",
+                        register(emu, "a0"), register(emu, "a1"),
+                        register(emu, "a2"), register(emu, "a3")));
                     emu.writeRegister("v0", 1);
                     emu.writeRegister("pc", emu.readRegister("ra").longValue() & ~1L);
                     continue;
                 }
                 if (base == FS_STUB) {
                     filesystemCalls++;
+                    filesystemIndices.add(word(emu, CURRENT));
+                    filesystemArguments.add(String.format("%08x/%08x/%08x/%08x",
+                        register(emu, "a0"), register(emu, "a1"),
+                        register(emu, "a2"), register(emu, "a3")));
                     long destination = emu.readRegister("a1").longValue() & 0xffffffffL;
                     if (filesystemCalls == 1) filesystemDestination = destination;
                     filesystemLength = emu.readRegister("a2").longValue() & 0xffffffffL;
                     filesystemMode = word(emu, emu.readRegister("sp").longValue() + 0x10);
                     if (readResult == 0) {
-                        emu.writeMemory(
-                            addr(destination),
-                            providerName
-                        );
+                        byte[] entryName = "short83".equals(providerCase)
+                            ? short83Name(filesystemCalls)
+                            : providerName;
+                        emu.writeMemory(addr(destination), entryName);
                     }
                     emu.writeRegister("v0", readResult);
                     emu.writeRegister("pc", emu.readRegister("ra").longValue() & ~1L);
