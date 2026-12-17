@@ -4,6 +4,161 @@ Bu belge yalnızca güncel çalışma durumunu ve değişmez güvenlik kurallar�
 tutar. Ayrıntılı kanıtlar ilgili `findings-*.md` belgelerinde, emulator
 kapsamı [`qemu-coverage.md`](qemu-coverage.md) içinde tutulur.
 
+## Güncel durum — 2026-12-17
+
+Bu bölüm 2026-12-08 bölümünün üstüne eklenmiştir; eski bölüm yeniden
+yazılmadı. Etiketler: VERIFIED / INFERENCE / UNKNOWN. SDK, Rockbox ve kardeş
+çip belgeleri yalnızca ipucudur.
+
+### Yeni belgeler ve araçlar
+
+- [`findings-play-counter-feasibility.md`](findings-play-counter-feasibility.md)
+  (yeni, bölüm 1–7): SD üzerinde yan dosyada parça sayacı. Dosya yazma API'si,
+  parça anahtarı, parça değişimi/doğal bitiş ayrımı, kanca yeri, boş alan,
+  var olan dosyayı açıp tek sektör güncelleme argümanları, anahtar
+  güvenilirliği. Karar: koşullu.
+- Sona eklenen bölümler: [`findings-eq-usound.md`](findings-eq-usound.md)
+  (`usound.ap` komut kuyruğu ve statik girişin olmaması),
+  [`findings-mmm-bp-fade.md`](findings-mmm-bp-fade.md) (stock
+  `FUN_bfc11504` sonu-yoklama davranışı ve sınırları),
+  [`findings-mmm-bp-music-bridge.md`](findings-mmm-bp-music-bridge.md)
+  (`0x318` göndericileri), [`findings-auddev-driver.md`](findings-auddev-driver.md)
+  (Rockbox ATJ213x karşılaştırması),
+  [`option5-readiness-checklist.md`](option5-readiness-checklist.md)
+  (ADFU/RAM-only ROM okuma fizibilitesi, cihaz normal çalışırken okuma).
+- Yedi probe (`tools/ghidra/RunPlayKeyProbe`, `RunOpenFileSetupProbe`,
+  `RunEofPathAProbe`, `RunEofPathBProbe`, `RunTrackChangeProbe`,
+  `RunNextKeyProbe`, `RunTrackRepeatProbe`) ve
+  `tools/ghidra/run_play_counter_probes.sh`: hash-pinned stock `music.ap` ve
+  `mengine.ap` üzerinde koşuyor, 2026-12-17'de PASS.
+- `tools/sort_card_folders.py` ve `tools/test_sort_card_folders.py`: klasör
+  girdilerini isme göre yeniden sıralar (kuru çalıştırma, kurtarma, günlük).
+
+### Düzeltmeler (eski varsayımlar yanlıştı)
+
+- VERIFIED: `FUN_40094dd4` her parça açılışında değil, oturum başına bir kez
+  çalışır. Oturum içi parça değişimi `FUN_400d4edc` yeni-parça dalında olur
+  (`FUN_bfc16458`, mesaj `0x302`); dal durum biti kalıcıysa her tick
+  yinelenir, ilk geçiş toplamı `0x9fc1541c = 0` yaptığı için `total != 0`
+  koruması çift sayımı önler.
+- VERIFIED bayt/talimat: sayaç kancaları `FUN_400d4edc` bankında
+  (`0x400d4c00`, `0x400d50b8..0x400d5400`, 840 B) olmalı; `0x40494c00`
+  bankında değil. İki havuz sözcüğü (`0x400d508c`, `0x400d50a0`) birer `lw`
+  ile kullanılıyor. Tasarım yalnızca; koşulmadı.
+- VERIFIED: stock ile community `FUN_bfc11504` farklıdır (`0x98c..0x99b`
+  baytları); stock probe'ları `analysis/stock/fw/*` üzerinde koşar.
+- INFERENCE: parça anahtarı (dizin kümesi + dizin içi ofset) taşıma, uzun ada
+  yeniden adlandırma ve silinen girişin yeniden kullanımında değişir veya
+  başka dosyayla çakışır; `sort_card_folders.py` ile sıralanan klasörlerin
+  anahtarları değişmesi beklenir.
+
+### Karar ve durum
+
+- Sayaç: statik tasarım tamam, kod ve yama yok. Cihazda kalanlar: çalarken SD
+  yazımı sırasında ses kesilmesi, `tol`, tekrar-tek kipinde yeni-parça biti,
+  güç kesintisi, aynı anda açık tutamak sınırı.
+- Sonraki-harf atlaması: tetik klasör listesinde menü tuşu uzun basış
+  (paylaşılan tablo üzerinden `0x0108`); yalnızca tasarım var.
+- USB ses: `usound.ap` bankının statik girişi yok (kernel/ROM tarafından
+  çağrıldığı INFERENCE); ikinci ses yolunun açılması ve M30 DAC çıkışına
+  ulaşması UNKNOWN; `0x116 = 1` denemesi kurtarma yolu kararını bekliyor.
+- Fade-out: cihaz testi bekliyor (`Music/ZZ` dosyaları); statik olarak yanlış
+  toplam süre ile erken decoder durması ayrılamıyor.
+- ROM okuma: yalnızca fizibilite notu; hiçbir payload veya komut çalıştırılmadı.
+- ROM'suz statik tarafta kalanlar: `0xb0`/`0x32d` olay üreticileri ve ROM dosya
+  sistemi semantiği. `VM_READ`/`VM_WRITE` gövdeleri `ker_xsys.bin` içinde
+  bulunup p-code'da sınandı; sentetik servis sınırları bölüm 30'da kayıtlı.
+  Flash'a hazır güvenli paketleme/geri yükleme kapısı da kapanmış değildir
+  (`option5-readiness-checklist.md`).
+- Sayaç kancası tasarımı ve doğal bitiş yolları sonraki bölümlerde
+  güncellendi; bu bölümdeki eski açık-iş listesi artık geçerli değil.
+
+### Git durumu
+
+Bu bölümdeki Git özeti, değişiklikler commit edilmeden önceki eski bir
+çalışma ağacı anlık görüntüsüdür; dosya sahipliği veya güncel staged/untracked
+durumu olarak kullanılmamalıdır. Güncel durum için `git status --short` çalıştır.
+Kurallar değişmedi: cihaza, SD karta, firmware/HEX/analysis dosyalarına yazma
+yok; commit/push yalnızca sahibi isterse.
+
+### Ek — 2026-12-17, ikinci tur (SDK eşleştirmesi ve kart verisi)
+
+Etiketler: VERIFIED / INFERENCE / UNKNOWN. Eski metin yeniden yazılmadı.
+
+- [`findings-sdk-libc-vfs-match.md`](findings-sdk-libc-vfs-match.md) bölüm
+  11–27: ses aygıtı/codec (uyuşmuyor, VERIFIED), güncelleyici dosya tüketimi
+  (`.HEX` adı ayrıştırmadan önce `MECHEN_M30~.HEX` olur; `.FWU` adı özgün adı
+  korur), `FWIMAGE.FW` başlık alanları (yamalanan üç alan SDK sabitleriyle
+  birebir), bellek haritası (uyuşmuyor), tuş olay değerleri (`0x2000`,
+  `0x1000`, `0x800`, tuş `0x80` = SDK `KEY_RETURN`), `fsel` kaynağından tekrar
+  modları (yalnızca ipucu), kullanıcı listesi düzeni (3 liste × 100 düğüm ×
+  256 bayt, başlık +8/+0x0a/+0x0c/+0x0e, düğüm bayrağı +0, anahtar +0x10/+0x14,
+  başlık +0x68, konum bloğu 0xa0 bayt).
+- Kart verisi (yalnızca okuma): `USERPL1.PL` çözüldü; anahtarı güncel
+  `MUSIC.LIB` kaydıyla birebir eşleşti. Kütüphane kaydında `+0xa8` etkin
+  bayrağıdır (1 etkin, 2 silinmiş). `+0xa9..0xf1` 73 bayt = dizin yolu zinciri
+  (9 × (küme, ofset) + son kullanılan indeks baytı).
+- Anahtar = dosyanın dizin girdisi kümesinin fiziksel konumu (bir klasörde
+  11/11 adım girdi boyutlarına eşit). İki kütüphane kopyası arasında 3.998
+  anahtarın 0'ı sağ kaldı; `tools/sort_card_folders.py` her anahtarı
+  değiştirir. Sayaç tasarımı: anahtar + uzantı + başlık sakla, bayat anahtarı
+  ada göre yakala (`findings-play-counter-feasibility.md` bölüm 14, 14.1).
+- Düzeltmeler: dosya sistemi op 8 = remove, op 0x13 = hidden attribute;
+  `0xbfc16bb1` çekirdek girişi (QEMU notlarındaki "timer" etiketi kullanımı
+  anlatır); "`+0xa8 = 2`" notu kütüphane kaydına aittir, liste düğümüne değil;
+  bölüm 20'deki başlık ofseti +0x68'dir.
+- Hâlâ UNKNOWN: katman tamponundaki son çift ofseti, silinmiş girdi
+  boşlukları (ham birim okuması gerekir), `fsel` kütüphane gövdeleri, tekrar
+  modu eşlemesi, SD yazma güvenliği, USB ikinci ses yolu, ADFU girişi.
+- Karar bekleyenler: sayaç sıralama betiğinden sonra da yaşasın mı; sayaç
+  birleştirme aracının eşleştirme kuralları.
+- Git: tüm bu dosyalar `git add` edildi, commit yok, push yok.
+
+- Düzeltme (2026-12-17): yukarıdaki ve bir önceki bölümdeki "kernel
+  `VM_READ`/`VM_WRITE` gövdeleri ROM'suz kapanmaz" ifadesi kayıt servisi için
+  yanlıştı: kod `ker_xsys.bin` içinde (2.048 bayt, `0xbfc19580`, SHA-256
+  `deaf67ed...2988`). `tools/ghidra/run_vm_record_service_probe.sh` PASS
+  (yazma: 8 bayt yük + 4 bayt kontrol eki = 12 bayt; bozuk ek → `-1`; ofsetli ve
+  çok seçicili okuma). Hâlâ sentetik: seçici eşleme servisi, yazma arka ucu,
+  memcpy, hata yazdırma. Ayrıntı: `findings-sdk-libc-vfs-match.md` bölüm 30.
+
+- Ek (2026-12-17, üçüncü tur; ayrıntı `findings-sdk-libc-vfs-match.md` bölüm
+  31–41 ve `findings-play-counter-feasibility.md` bölüm 14–15):
+  - `fsel` kütüphanesi `mengine.ap` içinde (bankalar `0x7a05....`, `0x7b..`;
+    banka tablosu ilk boş girdide kesilmemeli, `LoadAP.java` gibi boşları
+    atlamalı). Tekrar modu anahtarı (`FUN_7b068000`) beş dalıyla SDK kaynağıyla
+    aynı; mod değeri alt yarım bayt, karıştırma üst yarım bayt.
+  - `FUN_601911b4` seçici 1 döndürünce eski/yeni konumu karşılaştırmadan yeni
+    parça bitini kaldırır; doğal bitiş zinciri `FUN_bfc11504` → `FUN_60191368`
+    → `FUN_601911b4(4)`. Tek parça tekrarında her tur yeni parça sayılır.
+  - Uygulama yol tamponu `0x9fc15584` (tür baytı), blok `0x9fc15588`, anahtar
+    `0x9fc15590/94`; kaydedilmiş kopya `0x9fc15628`; VM kaydı `0x70000` aynı
+    tamponun ilk `0xa4` baytı (envanterdeki UNKNOWN kapandı). `0x302` yanıt
+    türü: 0/1 dizin (0x60), 3/4/8 kütüphane (0x70), 9–11 favori (0xa0, başlıklı).
+  - Durum bloğu `0x9fc156cc` bayt 0 = çalma durumu (SDK kodlaması); sayaç
+    kuralları (önceki parçayı say, durum "dur" ise sayma, süre eşiği) sayaç
+    belgesi bölüm 15'te, hiçbiri kurulmadı.
+  - Ham dizin dökümü (owner `dd`, salt okunur): anahtar = dizin girdi kümesinin
+    fiziksel konumu; boşluklar macOS `._` girdileri; yol bloğu = (dizin kümesi,
+    çocuk girdi ofseti) zinciri. `._` girdileri gizli (`0x22`); oynatıcının
+    bunları listeleyip listelemediği cihaz kontrolü.
+  - Süreç dersi: yeni bulgu yazmadan önce `docs/` içinde adres/işlev adı
+    aranmalı (kayıt `0x70000` envanterde zaten vardı).
+
+- Ek (2026-12-17, bölüm 42–43; `findings-sdk-libc-vfs-match.md`):
+  - Bölüm 42: müzik uygulamasının kendi listesinden seçimde `FUN_40394ca0`
+    yol tamponunu (`0x9fc15584`) motor değişiminden ÖNCE yeni parçayla
+    yazar. Yeni parça biti göründüğünde tampon yeni parçayı tutar; bu yüzden
+    sayaç kancası her tick'te kendi anahtar ve geçen süre kopyasını
+    tutmalıdır (sayaç belgesi 15.2, 15.1 yalnızca motor kaynaklı değişimler
+    için geçerli).
+  - Bölüm 43: kanca durumu için 9 bayt (tür baytı + 8 bayt anahtar)
+    kanıtlanmış serbest RAM yok. `music.ap` ve `mengine.ap` BSS arası 392
+    baytlık boşluk (`0x9fc15a78..0x9fc15c00`) `music.ap` havuz sözcükleriyle
+    kullanılıyor, serbest değil. Geçen süre için yeni RAM gerekmez
+    (`0x9fc15420`, sıralama INFERENCE). Açık tasarım riski; kurulum kararı
+    öncesi hesaplanan adresleri de kapsayan tarama gerekir.
+
 ## Güncel durum — 2026-12-08
 
 Bu tarihte çalışma dalı `main`; aşağıdaki 2026-11-25 dal/worktree bilgisi
