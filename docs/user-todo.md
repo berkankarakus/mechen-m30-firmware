@@ -25,3 +25,13 @@ Hold the menu key for about two seconds in a folder list on the stock firmware, 
 The owner's home computer has the MIPS16e cross-gcc (`mips64-linux-gnu-` toolchain) and `atjboottool`; this Mac has neither (only `mipsel-linux-gnu-binutils` and `qemu`). Any patch code for the next-letter jump (menu-key long press) will be written and checked statically here, then built and run through `./build.sh --test` on the home computer. Bring back the build log and the QEMU test output.
 
 Update 2026-12-10: static analysis now predicts that a long press of the menu key in a folder list leaves the list (shared key table, message `0x0108`). The test above confirms or refutes that; the jump would replace this exit in the folder list (owner accepted).
+
+## Device checks that decide the play counter (2026-12-17)
+
+No firmware write is needed for these. They answer the questions that static analysis cannot settle; the design is in `findings-play-counter-feasibility.md`.
+
+- [ ] **Reset button, hard-reset check.** In normal mode press the reset button once. Note: did the player restart, were settings and clock kept, did the card contents stay intact. (You already saw a recovery from a frozen player; this repeats it on purpose.) Settles: owner check 1 in `option5-readiness-checklist.md`.
+- [ ] **Repeat-one and repeat modes.** With three short files, play each mode to the end of a track (normal, repeat-one, repeat-all, shuffle if present) and note whether the player moves on, replays the same file, or stops, and what the display shows (track number, elapsed time). Settles: whether the engine reports a new track when it restarts the same file (7.1, 8.1).
+- [ ] **Natural end vs. skip timing.** With a 60 s file, note the displayed elapsed time at the moment the next track starts after (a) letting it end and (b) pressing next at about 58 s. Settles: the end tolerance `tol` and whether the display shows the full length at the switch.
+- [ ] **Sub-item (CUE-style) playback.** If the player offers a list of items inside one file, note how to reach it and whether next/previous stay inside the file. Settles: section 8 (when `0x4000` is set).
+- [ ] **Card write while playing (only if a counter build is ever decided).** Needs a build, so not now. Listed so the question is not forgotten: does an SD sector write during decoding cause audible dropouts, and what happens when power is cut during the write.
