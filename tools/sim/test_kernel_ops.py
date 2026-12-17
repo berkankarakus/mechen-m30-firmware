@@ -11,6 +11,7 @@ from kernel_ops import (
     KIND_OUTSIDE,
     KIND_RESIDENT,
     KIND_ROM,
+    KIND_XSYS,
     OP_DEBUG_PRINT,
     OP_IRQ_FREE,
     OP_IRQ_REQUEST,
@@ -29,6 +30,14 @@ from kernel_ops import (
 KERNEL_PATH = (
     Path(__file__).resolve().parents[2] / "analysis" / "community" / "fw" / "kernel.drv"
 )
+KER_XSYS_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "mechen-m30-evidence"
+    / "extracted"
+    / "2025-06-26"
+    / "fw"
+    / "ker_xsys.bin"
+)
 
 
 def load_kernel() -> bytes:
@@ -40,6 +49,13 @@ def load_kernel() -> bytes:
         raise unittest.SkipTest("kernel.drv has an unexpected SHA-256")
 
     return data
+
+
+def load_ker_xsys() -> bytes:
+    if not KER_XSYS_PATH.is_file():
+        raise unittest.SkipTest("read-only ker_xsys.bin evidence is not available")
+
+    return KER_XSYS_PATH.read_bytes()
 
 
 class KernelOpTableTests(unittest.TestCase):
@@ -64,12 +80,22 @@ class KernelOpTableTests(unittest.TestCase):
         self.assertIsNone(entries[OP_SHM_CREATE].sdk_name)
         self.assertIsNone(entries[0x4C].sdk_name)
 
-    def test_vm_read_write_are_outside_every_corpus_segment(self):
-        entries = parse_kernel_op_table(load_kernel())
+    def test_vm_read_write_targets_are_in_hash_pinned_ker_xsys(self):
+        entries = parse_kernel_op_table(
+            load_kernel(),
+            ker_xsys_image=load_ker_xsys(),
+        )
         self.assertEqual(entries[0x12].pointer, 0xBFC19BAD)
         self.assertEqual(entries[0x13].pointer, 0xBFC19CBD)
-        self.assertEqual(entries[0x12].kind, KIND_OUTSIDE)
-        self.assertEqual(entries[0x13].kind, KIND_OUTSIDE)
+        self.assertEqual(entries[0x12].kind, KIND_XSYS)
+        self.assertEqual(entries[0x13].kind, KIND_XSYS)
+
+    def test_ker_xsys_hash_is_required_before_classification(self):
+        image = bytearray(load_ker_xsys())
+        image[0] ^= 1
+
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            parse_kernel_op_table(load_kernel(), ker_xsys_image=bytes(image))
 
     def test_shared_memory_and_task_entries(self):
         entries = parse_kernel_op_table(load_kernel())

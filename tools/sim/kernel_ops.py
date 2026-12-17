@@ -29,6 +29,7 @@ Provenance (static analysis plus Ghidra p-code, 2026-11-27):
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 import struct
 
@@ -38,6 +39,9 @@ from driver_bank_table import FarTarget, UnitBankImage
 KERNEL_DRV_SHA256 = "58f9d0c62bdbdab7cfeee1c5e65bbe8b88ee962f8eecd3dd0515d1a1056d8bd6"
 KERNEL_OP_TABLE_FILE_OFFSET = 0x200
 KERNEL_OP_TABLE_ENTRIES = 77
+KER_XSYS_SHA256 = "deaf67edce7eca6397abd1ca91f742ccbe70f451bb4926c75c7e46862e3b2988"
+KER_XSYS_BASE = 0xBFC19580
+KER_XSYS_SIZE = 0x800
 
 OP_COPY_REGISTRY_CREATE = 0x43
 OP_COPY_REGISTRY_DELETE = 0x44
@@ -53,6 +57,7 @@ KIND_HOLE = "hole"
 KIND_ROM = "rom"
 KIND_RESIDENT = "resident"
 KIND_BANK = "bank"
+KIND_XSYS = "ker-xsys"
 KIND_OUTSIDE = "outside-corpus-segments"
 
 PD196_KERNEL_CMD_NAMES: tuple[str, ...] = (
@@ -86,7 +91,11 @@ class KernelOpEntry:
         return bool(self.pointer & 1)
 
 
-def parse_kernel_op_table(data: bytes) -> tuple[KernelOpEntry, ...]:
+def parse_kernel_op_table(
+    data: bytes,
+    *,
+    ker_xsys_image: bytes | None = None,
+) -> tuple[KernelOpEntry, ...]:
     """Classify the 77 entries of the kernel operation table."""
     end = KERNEL_OP_TABLE_FILE_OFFSET + KERNEL_OP_TABLE_ENTRIES * 4
     if len(data) < end or data[4:8] != b"yqhx":
@@ -97,6 +106,16 @@ def parse_kernel_op_table(data: bytes) -> tuple[KernelOpEntry, ...]:
         raise ValueError("unexpected resident segment file offset")
 
     resident_end = segment_base + segment_size
+    xsys_end = None
+    if ker_xsys_image is not None:
+        if len(ker_xsys_image) != KER_XSYS_SIZE:
+            raise ValueError("ker_xsys.bin has an unexpected size")
+
+        if hashlib.sha256(ker_xsys_image).hexdigest() != KER_XSYS_SHA256:
+            raise ValueError("ker_xsys.bin SHA-256 does not match the analyzed image")
+
+        xsys_end = KER_XSYS_BASE + len(ker_xsys_image)
+
     banks = UnitBankImage(data)
     entries: list[KernelOpEntry] = []
     for index in range(KERNEL_OP_TABLE_ENTRIES):
@@ -118,6 +137,8 @@ def parse_kernel_op_table(data: bytes) -> tuple[KernelOpEntry, ...]:
             kind = KIND_ROM
         elif pointer < resident_end:
             kind = KIND_RESIDENT
+        elif xsys_end is not None and KER_XSYS_BASE <= (pointer & ~1) < xsys_end:
+            kind = KIND_XSYS
         else:
             kind = KIND_OUTSIDE
 

@@ -14,6 +14,7 @@ from kernel_ops import (
     KIND_HOLE,
     KIND_RESIDENT,
     KIND_ROM,
+    KIND_XSYS,
     OP_IRQ_FREE,
     OP_IRQ_REQUEST,
     OP_DEBUG_PRINT,
@@ -160,9 +161,13 @@ class FirmwareBreak0Boundary:
     kernel_registry: KernelShmRegistry = field(default_factory=KernelShmRegistry)
     kernel_copy_registry: KernelCopyRegistry = field(default_factory=KernelCopyRegistry)
     kernel_irq_registry: KernelIrqRegistry = field(default_factory=KernelIrqRegistry)
+    ker_xsys_image: bytes | None = None
     kernel_entries: tuple[KernelOpEntry, ...] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
+        if self.ker_xsys_image is not None and self.kernel_image is None:
+            raise ValueError("ker_xsys.bin classification requires kernel.drv")
+
         if self.kernel_image is None:
             return
 
@@ -171,7 +176,10 @@ class FirmwareBreak0Boundary:
         if digest != KERNEL_DRV_SHA256:
             raise ValueError("kernel.drv SHA-256 does not match the analyzed image")
 
-        self.kernel_entries = parse_kernel_op_table(self.kernel_image)
+        self.kernel_entries = parse_kernel_op_table(
+            self.kernel_image,
+            ker_xsys_image=self.ker_xsys_image,
+        )
 
     def trap(
         self,
@@ -286,6 +294,8 @@ class FirmwareBreak0Boundary:
             label = "observed=bank-target"
         elif entry.kind == KIND_RESIDENT:
             label = "observed=resident-target"
+        elif entry.kind == KIND_XSYS:
+            label = "observed=ker-xsys-target"
         elif entry.kind == KIND_HOLE:
             label = "unresolved=hole"
         else:

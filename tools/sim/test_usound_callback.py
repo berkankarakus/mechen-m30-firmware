@@ -5,6 +5,7 @@ from kernel_ops import (
     KIND_BANK,
     KIND_RESIDENT,
     KIND_ROM,
+    KIND_XSYS,
     OP_COPY_REGISTRY_CREATE,
     OP_COPY_REGISTRY_DELETE,
     OP_DEBUG_PRINT,
@@ -15,7 +16,7 @@ from kernel_ops import (
     OP_SHM_DELETE,
     OP_TASK_CREATE,
 )
-from test_kernel_ops import load_kernel
+from test_kernel_ops import load_kernel, load_ker_xsys
 from usound_callback import (
     FirmwareBreak0Boundary,
     KERNEL_MODULE_ID,
@@ -185,6 +186,24 @@ class UsoundCallbackBoundaryTests(unittest.TestCase):
         self.assertEqual(resident_event.pointer, resident.pointer)
         self.assertIsNone(bank_event.result)
         self.assertIsNone(resident_event.result)
+
+    def test_vm_record_handlers_are_exposed_without_synthetic_results(self) -> None:
+        boundary = UsoundCallbackBoundary(
+            kernel_image=load_kernel(),
+            ker_xsys_image=load_ker_xsys(),
+        )
+
+        read_event = boundary.trap(KERNEL_MODULE_ID, (0, 0, 0, 0x12)).kernel_event
+        write_event = boundary.trap(KERNEL_MODULE_ID, (0, 0, 0, 0x13)).kernel_event
+
+        self.assertEqual(read_event.kind, KIND_XSYS)
+        self.assertEqual(write_event.kind, KIND_XSYS)
+        self.assertEqual(read_event.pointer, 0xBFC19BAD)
+        self.assertEqual(write_event.pointer, 0xBFC19CBD)
+        self.assertEqual(read_event.label, "observed=ker-xsys-target")
+        self.assertEqual(write_event.label, "observed=ker-xsys-target")
+        self.assertIsNone(read_event.result)
+        self.assertIsNone(write_event.result)
 
     def test_task_record_is_decoded_only_when_caller_supplies_its_bytes(self) -> None:
         boundary = UsoundCallbackBoundary(kernel_image=load_kernel())
