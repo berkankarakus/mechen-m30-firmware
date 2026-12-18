@@ -230,3 +230,23 @@ Source identity for reproducibility: PD196 repository commit
 `udisk_enter2exit.c` SHA-256
 `29e8890363a215c4e55f228eb66ec2a01b9321fcfcac5dabc71ea568d1a12db3`,
 [`udisk_enter2exit.c`](https://github.com/Suber/PD196_ATJ2127/blob/b964feb76a7890a0ee32db188689da3254b724f9/case/ap/ap_udisk/udisk_enter2exit.c).
+
+## Additional public-source check (2026-12-18, hints only, separate from M30 evidence)
+
+One standard web search ("Actions ATJ2127 boot ROM dump MIPS16 firmware reverse engineering"); result titles and snippets only, pages not fetched in this pass.
+
+* HINT (public, not M30): no published ATJ2127 boot-ROM dump and no MIPS16-specific ATJ2127 ROM analysis was found. Related public items: `nfd/atj2127decrypt` (extraction of ATJ2127 `UPGRADE.HEX` packages), Rockbox `atjboottool` ATJ2127 support (a maintainer note says ATJ213x and ATJ2127 differ little; the encryption differs and the tool tries both), and a Hackaday project that loads a dumped image as MIPS32 with reset vector `0xBFC00000` (target SoC not stated in the snippet, so not assumed to be ATJ2127).
+* UNKNOWN: whether any public item matches the M30 board or its fixed ROM. Nothing here changes an M30 status; the ADFU entry condition and the ROM bodies stay UNKNOWN as in `option5-readiness-checklist.md`.
+* Boundary kept: this was a literature check only. No firmware scan for ROM-readout or boot-selection paths was done and none is planned.
+
+### Follow-up: pages read (2026-12-18; subagent summary of public pages, hints only)
+
+* CORRECTION of the previous bullet: the Hackaday project 192919 is about an **MStar** MIPS32 SoC (author: "Chipset is from MStar", assumed "MSA3Z175Z"; MIPS32, flash dump `FLASH.BIN`, BootROM mapped at `0xBFC00000`, U-boot based "M-boot"/"S-boot"). It is not Actions ATJ2127 and gives no M30 evidence. Its flash layout, boot sequence and `0xBFC00000` mapping must not be carried over to the M30. (The page's procedures for dumping or interrupting boot were not read into this repository.)
+* HINT (public, Actions family): `nfd/atj2127decrypt` README names `UPGRADE.HEX` handling, a `decrypt` tool, `fwimage`/`dfu` directories and a listed bug "MBREC not correctly decoded"; it states MIPS32r2 little-endian for QEMU debugging and no memory map or boot detail. This agrees in format names (MBREC, fwimage) with the M30 package structure already documented in this repository, and adds no ROM content.
+* UNKNOWN: no public source read here contains an ATJ2127 boot-ROM listing or its reset/boot-selection behaviour. Status of M30 ROM-dependent questions unchanged.
+
+### Two Drive files mentioned on Reddit (checked 2026-12-18, hints only)
+
+* Owner was told of two Google Drive files (IDs `1pCsRrGkGhR7v07WdLCKh9s2wE0cIPAEU` and `17OtSFbmhIisK2Q8g-LbrjQ0nU1S2o1KE`). Neither ID occurs in this repository. Both Drive pages now answer "page not found".
+* The Wayback availability API has a snapshot of the second ID's view page from 2024-06-02 (also under `?usp=sharing`). The page title and metadata name the file `ATJ2167 Datasheet V1.0.pdf`. Only the HTML page was archived; no snapshot of the file bytes was found (checked the `uc?`, `open?id=`, `docs.google.com/uc` and `drive.usercontent.google.com` forms). The first ID has no snapshot in the Wayback API; its file name is unknown. `archive.ph` redirected to `archive.li`, which returned a page without usable content (verification page).
+* UNKNOWN: whether `ATJ2167` is the M30's chip or related to it. No M30 status changes; chip identity is not claimed. If the owner obtains either file from the person on Reddit, record its SHA-256 before reading it.
