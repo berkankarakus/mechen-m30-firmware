@@ -28,6 +28,7 @@ public class RunVmRecordServiceProbe extends GhidraScript {
     private static final long TABLE = 0x9fc1a100L;
     private static final long SERVICE_POINTER = 0x9fc1aae0L;
     private static final long STAGING = 0x9000L;
+    private static final int MAX_HANDLER_STEPS = 200000;
     private static final long SOURCE = 0x9fc1a200L;
     private static final long DESTINATION = 0x9fc1a300L;
     private static final int SELECTOR = 2;
@@ -53,6 +54,8 @@ public class RunVmRecordServiceProbe extends GhidraScript {
     private long serviceArg1;
     private long serviceArg2;
     private long functionResult;
+    private long expectedWriteAddress;
+    private int expectedWriteLength;
 
     private Address address(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -96,6 +99,22 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         record[payload.length + 2] = (byte)(~sum + 0x5a);
         record[payload.length + 3] = (byte)(~xor + 0xa5);
         return record;
+    }
+
+    private String describeBytes(byte[] bytes) throws Exception {
+        if (bytes.length <= 32) {
+            return java.util.HexFormat.of().formatHex(bytes);
+        }
+
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+        String prefix = java.util.HexFormat.of().formatHex(Arrays.copyOfRange(bytes, 0, 8));
+        String suffix = java.util.HexFormat.of().formatHex(
+            Arrays.copyOfRange(bytes, bytes.length - 8, bytes.length));
+        return String.format("length=0x%x sha256=%s prefix=%s suffix=%s",
+            bytes.length,
+            java.util.HexFormat.of().formatHex(digest),
+            prefix,
+            suffix);
     }
 
     private void returnFromService(long returnValue) throws Exception {
@@ -177,7 +196,7 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         emulator.writeRegister("a3", 0);
         emulator.writeRegister("pc", function);
 
-        for (int step = 0; step < 10000; step++) {
+        for (int step = 0; step < MAX_HANDLER_STEPS; step++) {
             long pc = register("pc") & ~1L;
             if (pc == STOP) {
                 functionResult = register("v0");
@@ -221,20 +240,25 @@ public class RunVmRecordServiceProbe extends GhidraScript {
                 long source = register("a0");
                 long backingAddress = register("a1");
                 long backingLength = register("a2");
-                require(source == STAGING,
-                    String.format("write backend source is 0x%08x", source));
-                require(backingAddress == LOGICAL_ADDRESS,
+                require((source >= STAGING && source + backingLength <= STAGING + 0x1000)
+                    || (source >= 0x9fc1a000L && source + backingLength <= 0x9fc1b000L),
+                    String.format("write backend source is unmapped: 0x%08x + 0x%x",
+                        source,
+                        backingLength));
+                require(backingAddress == expectedWriteAddress,
                     String.format("write backend address is 0x%08x", backingAddress));
-                require(backingLength == PAYLOAD_LENGTH + 4,
-                    String.format("write backend length is 0x%x", backingLength));
+                require(backingLength == expectedWriteLength,
+                    String.format("write backend length is 0x%x, expected 0x%x",
+                        backingLength,
+                        expectedWriteLength));
                 capturedWrite = emulator.readMemory(address(source), (int)backingLength);
                 writeCalls++;
                 totalWriteCalls++;
-                println(String.format("VM_MAP_WRITE a0=%08x a1=%08x a2=%x bytes=%s",
+                println(String.format("VM_MAP_WRITE a0=%08x a1=%08x a2=%x data=%s",
                     source,
                     backingAddress,
                     backingLength,
-                    java.util.HexFormat.of().formatHex(capturedWrite)));
+                    describeBytes(capturedWrite)));
                 returnFromService(0);
                 continue;
             }
@@ -254,7 +278,8 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             }
         }
 
-        throw new Exception("VM handler exceeded the instruction limit");
+        throw new Exception(String.format(
+            "VM handler exceeded the %d-instruction limit", MAX_HANDLER_STEPS));
     }
 
     private void setBackingRegions(int[] selectors, byte[][] regions) throws Exception {
@@ -384,25 +409,47 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             mappedSelectors[1]));
     }
 
-    private byte[] runWriteCase() throws Exception {
-        byte[] payload = new byte[] {0x12, 0x24, 0x36, 0x48, 0x5a, 0x6c, 0x7e, (byte)0x80};
+    private byte[] runWriteCase(int payloadLength) throws Exception {
+        byte[] payload = new byte[payloadLength];
+        for (int index = 0; index < payload.length; index++) {
+            payload[index] = (byte)(index * 37 + 0x12);
+        }
+
+        byte[] expectedRecord = payloadLength <= 0x3fc
+            ? checksumRecord(payload)
+            : payload;
+        expectedWriteAddress = LOGICAL_ADDRESS;
+        expectedWriteLength = expectedRecord.length;
         write(SOURCE, payload);
         setBackingRegions(new int[0], new byte[0][]);
         invoke(WRITE_ENTRY, SOURCE, LOGICAL_ADDRESS, payload.length);
 
         require(capturedWrite != null, "VM_WRITE backing operation was not observed");
-        require(Arrays.equals(capturedWrite, checksumRecord(payload)),
-            "VM_WRITE trailer differs from the record checksum pattern");
+        require(functionResult == 0,
+            String.format("VM_WRITE returned 0x%08x for payload size 0x%x",
+                functionResult,
+                payloadLength));
+        require(Arrays.equals(capturedWrite, expectedRecord),
+            String.format("VM_WRITE payload/trailer mismatch at payload size 0x%x", payloadLength));
         require(writeCalls == 1, "VM_WRITE did not make exactly one backing-write call");
         require(debugCalls == 0, "VM_WRITE unexpectedly invoked debug output");
-        println(String.format(
-            "VM_WRITE_TRAILER PASS payload-bytes=%d stored-bytes=%d trailer=%02x,%02x,%02x,%02x",
-            payload.length,
-            capturedWrite.length,
-            capturedWrite[payload.length] & 0xff,
-            capturedWrite[payload.length + 1] & 0xff,
-            capturedWrite[payload.length + 2] & 0xff,
-            capturedWrite[payload.length + 3] & 0xff));
+        if (payloadLength <= 0x3fc) {
+            println(String.format(
+                "VM_WRITE_CHECKSUM PASS payload=0x%x stored=0x%x trailer=%02x,%02x,%02x,%02x",
+                payload.length,
+                capturedWrite.length,
+                capturedWrite[payload.length] & 0xff,
+                capturedWrite[payload.length + 1] & 0xff,
+                capturedWrite[payload.length + 2] & 0xff,
+                capturedWrite[payload.length + 3] & 0xff));
+        }
+        else {
+            println(String.format(
+                "VM_WRITE_DIRECT PASS payload=0x%x stored=0x%x",
+                payload.length,
+                capturedWrite.length));
+        }
+
         return capturedWrite.clone();
     }
 
@@ -456,12 +503,15 @@ public class RunVmRecordServiceProbe extends GhidraScript {
                 }
             });
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
-            byte[] roundTripRecord = runWriteCase();
+            byte[] roundTripRecord = runWriteCase(PAYLOAD_LENGTH);
             runReadCase(roundTripRecord, false);
             runReadCase(roundTripRecord, true);
             runOffsetReadCase(roundTripRecord, 3, 4);
             runOffsetReadCase(roundTripRecord, PAYLOAD_LENGTH - 2, 2);
             runMultiSelectorReadCase();
+            runWriteCase(0x200);
+            runWriteCase(0x3fc);
+            runWriteCase(0x3fd);
             println(String.format(
                 "VM RECORD SERVICE P-CODE PASS input-sha256=%s synthetic-map-service=1 "
                     + "synthetic-write-backend=%d synthetic-locks=%d synthetic-debug=%d "
