@@ -159,6 +159,66 @@ Etiketler: VERIFIED / INFERENCE / UNKNOWN. Eski metin yeniden yazılmadı.
     (`0x9fc15420`, sıralama INFERENCE). Açık tasarım riski; kurulum kararı
     öncesi hesaplanan adresleri de kapsayan tarama gerekir.
 
+- Ek (2026-12-18; hiçbiri kurulmadı, yama/bayt üretilmedi):
+  - Sayaç belgesi 16–16.5 (`findings-play-counter-feasibility.md`): sahip
+    kararları: sayaç parçanın yarısında artsın (olmazsa sonda); repeat-one
+    varsayılanı "her döngüde yarıyı geçince bir kez"; sort sonrası eşleştirmeyi
+    sahip kendi betiğiyle yapar; toplam süre 0 ise sayılmaz (seçenek A). Kanca
+    tasarımı: tick'te `2*geçen >= toplam`, toplam hücresi (`0x9fc1541c`) yalnızca
+    now-playing boyayıcısı doldurur, bu yüzden kanca `0xbfc16485` saplamasını
+    kendisi çağırır (INFERENCE). "Sayıldı" bayrağı için `0x9fc15418` bit `0x40`
+    veya `0x10000` ve üstü `music.ap` içinde kullanılmıyor (INFERENCE; dış okuyucu
+    UNKNOWN). İkinci göz isteği: `0xbfc16485 = 0x32c` ve bit `0x40` boş iddiaları.
+  - sdk-match 44: toplam süre kaynağı (`0x32c`, motor durumu `+0x14`);
+    favori yinelenen denetimi `FUN_71052500` anahtar (8 bayt) karşılaştırır;
+    sıralama sonrası anahtar değişir, anahtar yeniden kullanımı yanlış "var"
+    reddi doğurabilir.
+  - USB op-4 / DMA (`findings-eq-usound.md`, iki yeni alt bölüm): `mmm_pp.al`
+    op-4 isteği `a1 = 0x9fc2e000 + slot*0x200`, `a3 = 4`; `usound.drv` tüketicisi
+    `0x9fc24000` halkasından DEĞİL `0x9fc34000` hazırlama alanından kopyalar;
+    halkadan hazırlama alanına kopya yapan kod derlemde yok (literal tarama);
+    `udisk.drv` op-4 TX tarafıdır. DMA başlatma yazmaç sırası ve aud_dev
+    durumu ile `0x9fc34000` çakışması (mevcut probe PASS) kayda geçti. Kulaktan
+    ses çıkışı UNKNOWN.
+  - `<` tuşu (`findings-artwork-start.md` 3.1–3.4): düzeltme: UI işleyici
+    `FUN_bfc16718` içinde indeks azaltma yalnızca `0x4000` alt öğe kipinde;
+    sıradan parçada yalnızca `0x319` gönderilir. Motor STOP (`0x312`) sonra
+    PLAY (`0x311`, mod 0) dosyayı kapatıp yeniden açar, kesme noktası kullanmaz
+    (baştan başlar, INFERENCE). `_stop` bildirimleri yan etkisiz. Uygulama yeri
+    önerisi: işleyicinin havuz sözcüğüne (`0xbfc16810`) küçük sarmalayıcı;
+    boş yer adayları `0xbfc16bbc` (68 B) ve banka kuyrukları. Cihaz doğrulaması
+    gerekir.
+  - Ek-2 (2026-12-18, devam; kurulmadı, yama/bayt yok): `<` tuşu 3.5–3.12
+    (`findings-artwork-start.md`): 3.5 düzeltme (`0x1b14` listesi havuz bölgesi,
+    dağıtıcı `FUN_60090d64`), 3.6/3.7 yoklama hızı düzeltmeleri, 3.8 stok
+    p-code, 3.9 STOP gönderen yer (yalnızca alt öğe tick işlevi), 3.10–3.12
+    sarmalayıcı kaynağı (`tools/prev_restart/`) ve yerleşim denetimi.
+    Doğrulama: `tools/ghidra/run_prev_restart_probe.sh`.
+  - Harf atlama (`findings-scroll-static.md`, `tools/letter_jump/`): çekirdek
+    mantık (host testleri `run_tests.sh`), dizin arama çağrı biçimi
+    (`FUN_780db49c`, `run_dir_seek_probe.sh`), giriş kancası + bırakma
+    koruması (`run_letter_jump_hook_probe.sh`, 13 durum), tuş tablosu kopyası
+    (`run_letter_jump_key_table_probe.sh`: yalnız tuş `0x80` uzun basış
+    `0x108 -> 0x2707`). Kalan: tarama işlevi (ev bilgisayarı derlemesi) ve
+    cihaz kontrolü (uzun basış olayı tür `0x1000` ile gelir mi).
+  - Sayaç 16.6/16.7 ve 17: saplama kimliği bayt düzeyinde; `0x9fc15418` harf
+    taraması; yarı nokta tespiti `tools/play_counter/tick_hook.S` +
+    `run_tick_count_probe.sh` (PASS). Sidecar yazıcısı yok, SD yazma güvenliği
+    cihaz sorusu. İkinci göz: kanca çağrı yeri `0x401150e2` (4 baytlık doğrudan
+    `jal`), banka kuyruğu `0x400d4c00`.
+  - Otomatik indeksleme (`findings-index-guards.md`, 2026-12-18 bölümleri):
+    sahip raporu: kart kapalıyken takılırsa indeksleme başlamıyor; yalnızca
+    çalışırken gelen `0xb0` olayı başlatıyor (üretici `key.drv`
+    `FUN_29009998`, tüketici her uygulamada `0xb0 -> 0x861c`, yedi dosyada aynı
+    `li v0,34332` komutu). `+0x11` bayt NOP varyantı gözlenen davranışı
+    ÇÖZMEZ (yalnızca iletişim kutusu yolu) ve belgede geri çekildi;
+    `+0x11/+0x12` okuyucu taraması: tek okuyucu `music.ap` `0x40294fc6`.
+    Probe: `run_card_event_clear_probe.sh`. Firmware değişikliği önerilmiyor;
+    pratik çözüm kartı kapalıyken değiştirmek.
+  - Sınır: ROM okuma ve ADFU girişi araştırması bu çalışmada yapılmadı
+    (`option5-readiness-checklist.md` kavramsal kalır); codex da bu yönde
+    firmware taraması üretmemeli.
+
 ## Güncel durum — 2026-12-08
 
 Bu tarihte çalışma dalı `main`; aşağıdaki 2026-11-25 dal/worktree bilgisi
