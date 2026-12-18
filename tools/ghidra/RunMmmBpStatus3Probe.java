@@ -149,9 +149,11 @@ public class RunMmmBpStatus3Probe extends GhidraScript {
                 }
                 if (pc == RING_HELPER) {
                     ringHelperCalls[0]++;
-                    calls.add(String.format("ring-helper args=%08x,%08x,%08x,%08x",
+                    long mmioStatus = readWord(emulator, MMIO + 0x50);
+                    calls.add(String.format(
+                        "ring-helper args=%08x,%08x,%08x,%08x mmio-status-before-helper=%08x",
                         reg(emulator, "a0"), reg(emulator, "a1"),
-                        reg(emulator, "a2"), reg(emulator, "a3")));
+                        reg(emulator, "a2"), reg(emulator, "a3"), mmioStatus));
                     // This is the one deliberately stubbed ring-processing boundary.
                     emulator.writeRegister("v0", 0);
                     returnFromMips16(emulator);

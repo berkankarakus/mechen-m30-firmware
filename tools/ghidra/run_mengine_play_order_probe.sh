@@ -40,4 +40,9 @@ if ! grep -Fq 'MENGINE PLAY ORDER P-CODE PASS' "$WORK/run.log"; then
   exit 1
 fi
 
-grep -E 'MENGINE (PLAY (CALL|ORDER)|MODE CALLBACK)' "$WORK/run.log"
+if ! grep -Fq 'MENGINE PLAY RAM GAP CANARY PASS' "$WORK/run.log"; then
+  cat "$WORK/run.log" >&2
+  exit 1
+fi
+
+grep -E 'MENGINE (PLAY (CALL|ORDER|RAM GAP CANARY)|MODE CALLBACK)' "$WORK/run.log"

@@ -33,6 +33,8 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
     private static final long MMM_MP_OPEN = 0xbfc1394cL;
     private static final long MMM_MP_AUDIO_DEVICE = 0xbfc13944L;
     private static final long MMM_MP_DECODER = 0xbfc13940L;
+    private static final long RAM_GAP = 0x9fc15fecL;
+    private static final int RAM_GAP_SIZE = 0x14;
 
     private Address addr(long value) {
         return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
@@ -80,6 +82,10 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
         EmulatorHelper emulator = new EmulatorHelper(currentProgram);
         List<String> events = new ArrayList<>();
         List<String> mmmMpOpenedNames = new ArrayList<>();
+        byte[] ramGapCanary = new byte[RAM_GAP_SIZE];
+        for (int index = 0; index < ramGapCanary.length; index++) {
+            ramGapCanary[index] = (byte)(0xa0 + index);
+        }
         long modeCallbackReturn = -1;
         long mmmMpReturn = -1;
         boolean modeCallbackReturned = false;
@@ -91,6 +97,7 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
                 @Override public boolean pcodeCallback(PcodeOpRaw op) { return true; }
             });
             emulator.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
+            emulator.writeMemory(addr(RAM_GAP), ramGapCanary);
             putWord(emulator, SHM_CELL, SHARED);
             putWord(emulator, 0x9fc15c0cL, 0x12345678L);
             emulator.writeMemory(addr(0x9fc1a1cdL), new byte[] {(byte)0xa0});
@@ -300,6 +307,13 @@ public class RunMenginePlayOrderProbe extends GhidraScript {
             }
             require(events.equals(expectedEvents),
                 "unexpected _play event order: " + events);
+            byte[] ramGapAfterPlay = emulator.readMemory(addr(RAM_GAP), RAM_GAP_SIZE);
+            require(java.util.Arrays.equals(ramGapCanary, ramGapAfterPlay),
+                "MEngine _play changed the candidate 20-byte RAM gap");
+            println(String.format(
+                "MENGINE PLAY RAM GAP CANARY PASS address=0x%08x size=0x%x preserved=yes",
+                RAM_GAP,
+                RAM_GAP_SIZE));
             println("MENGINE PLAY ORDER P-CODE PASS events=" + events
                 + " real=mode-callback"
                 + (linkedMode
