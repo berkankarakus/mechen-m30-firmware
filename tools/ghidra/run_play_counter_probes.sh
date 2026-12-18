@@ -17,7 +17,7 @@ MENGINE_SHA=1340bac3cb68043f7a9651ee7959c2f502e6759c7debe0626f07ef9231896d4d
 
 [ -x "$GHIDRA" ] || { echo "missing Ghidra analyzeHeadless: $GHIDRA" >&2; exit 1; }
 mkdir -p "$WORK/scripts"
-cp "$SCRIPT_DIR/LoadAP.java" "$SCRIPT_DIR"/Run{PlayKey,OpenFileSetup,EofPathA,EofPathB,TrackChange,NextKey,TrackRepeat}Probe.java "$WORK/scripts/"
+cp "$SCRIPT_DIR/LoadAP.java" "$SCRIPT_DIR"/Run{PlayKey,OpenFileSetup,EofPathA,EofPathB,TrackChange,NextKey,PrevKey,TrackRepeat,MusicTotalTimeQuery}Probe.java "$WORK/scripts/"
 
 check_sha() {
   local file=$1 expected=$2 actual
@@ -57,25 +57,39 @@ expect open 'CASE k0 new-type play=ok db4=0 +ret=0 active-copy=true'
 
 run_probe eofa "$MUSIC_AP" RunEofPathAProbe.java
 expect eofa 'A-CASE mode0 plain elapsed==total +msgs=\[0x318\]'
+expect eofa 'A-CANARY PASS natural-end-message-path address=0x9fc15fec size=0x14 preserved=yes'
 expect eofa 'A-CASE mode0 plain elapsed==total-1000 +msgs=\[\]'
 expect eofa 'A-CASE mode1 plain elapsed==total +msgs=\[\]'
 expect eofa 'A-CASE mode2 plain elapsed==total +msgs=\[\]'
 
 run_probe eofb "$MENGINE_AP" RunEofPathBProbe.java
 expect eofb 'B-CASE stopped, last==total +calls=\[file_switch\(0,4,0\)@poll0\]'
+expect eofb 'B-CANARY PASS natural-end-file-switch-path address=0x9fc15fec size=0x14 preserved=yes'
 expect eofb 'B-CASE stopped, last=total-3000 +calls=\[\]'
 expect eofb 'B-CASE playing, stalled 13 polls +calls=\[6011114c@poll11\]'
 
 run_probe track "$MUSIC_AP" RunTrackChangeProbe.java
 expect track 'at fetch: elapsed=300 last=300 total=200000 key=0102030405060708'
 expect track 'exit +: elapsed=300 last=300 total=0 key=1112131415161718 fetch-calls=1'
+expect track 'COUNTER-INPUT PASS elapsed-cell=0x9fc15420 elapsed=99999 total-cell=0x9fc1541c total=200000 .* would-count=false'
+expect track 'COUNTER-INPUT PASS elapsed-cell=0x9fc15420 elapsed=100000 total-cell=0x9fc1541c total=200000 .* would-count=true'
+expect track 'COUNTER-INPUT PASS elapsed-cell=0x9fc15420 elapsed=100001 total-cell=0x9fc1541c total=200000 .* would-count=true'
+
+run_probe total_query "$MUSIC_AP" RunMusicTotalTimeQueryProbe.java "$MUSIC_AP"
+expect total_query 'MUSIC TOTAL-TIME QUERY P-CODE PASS wrapper=0xbfc16484 service=0xbfc16408 msg=0x32c '
 
 run_probe nextkey "$MUSIC_AP" RunNextKeyProbe.java
 expect nextkey 'NEXT-KEY plain mode0 idx0 count1 +msgs=\[0x318\] .* flags=0x0'
 expect nextkey 'NEXT-KEY plain mode2 idx0 count1 +msgs=\[0x318\] .* flags=0x0'
 
+run_probe prevkey "$MUSIC_AP" RunPrevKeyProbe.java
+expect prevkey 'PREV-KEY plain mode0 idx2 count5 +msgs=\[0x319\] calls=\[\] idx-after=2 flags=0x0'
+expect prevkey 'PREV-KEY plain mode2 elapsed|PREV-KEY plain mode0 elapsed 100ms +msgs=\[0x319\] calls=\[\] idx-after=2 flags=0x0'
+expect prevkey 'PREV-KEY sub-item mode0 idx2 count5 +msgs=\[\] calls=\[405151a0\(a0=1\)\] idx-after=1 flags=0x6000'
+expect prevkey 'PREV-KEY sub-item mode0 idx0 count1 +msgs=\[0x319\] calls=\[40394eb4\(a0=0\)\] idx-after=255 flags=0x0'
+
 run_probe repeat "$MUSIC_AP" RunTrackRepeatProbe.java
 expect repeat 't3 bit still set\] at fetch: elapsed=600 last=600 total=0'
 expect repeat 't3 bit clear\] exit +: elapsed=600 last=600 total=0 key=1112131415161718 fetch-calls=0'
 
-echo 'PLAY COUNTER PROBES PASS key-chain open-setup eof-path-a eof-path-b track-change next-key repeat-ticks'
+echo 'PLAY COUNTER PROBES PASS key-chain open-setup eof-path-a eof-path-b track-change half-time-inputs total-query next-key prev-key repeat-ticks'

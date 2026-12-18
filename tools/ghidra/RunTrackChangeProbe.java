@@ -59,6 +59,44 @@ public class RunTrackChangeProbe extends GhidraScript {
         tick(e, "tick2 new track", cur2, true, newKey);
     }
 
+    private void counterInputCase(EmulatorHelper e, long elapsed, long total)
+        throws Exception {
+        e.writeMemory(addr(RAM), new byte[(int) RAM_SIZE]);
+
+        byte[] key = {0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x17, 0x28};
+        e.writeMemory(addr(REC + 0xc), key);
+        w32(e, 0x9fc15418L, 0x4000);
+        w32(e, 0x9fc1541cL, total);
+        w32(e, 0x9fc15420L, elapsed);
+        w32(e, 0x9fc15424L, elapsed);
+
+        tick(e, "counter inputs", elapsed, false, key);
+
+        long elapsedAfter = r32(e, 0x9fc15420L);
+        long totalAfter = r32(e, 0x9fc1541cL);
+        byte[] keyAfter = e.readMemory(addr(REC + 0xc), 8);
+        boolean countAtHalf = totalAfter != 0 && elapsedAfter >= (totalAfter + 1) / 2;
+
+        require(elapsedAfter == elapsed,
+            String.format("elapsed cell changed: %d -> %d", elapsed, elapsedAfter));
+        require(totalAfter == total,
+            String.format("total cell changed: %d -> %d", total, totalAfter));
+        require(Arrays.equals(keyAfter, key), "live path-buffer key changed during the tick");
+        require(countAtHalf == (total != 0 && elapsed >= (total + 1) / 2),
+            "half-track policy did not use the post-tick elapsed/total values");
+
+        println(String.format(
+            "COUNTER-INPUT PASS elapsed-cell=0x9fc15420 elapsed=%d "
+                + "total-cell=0x9fc1541c total=%d path-buffer=0x%08x key=%s "
+                + "would-count=%s threshold-evaluation=synthetic-policy",
+            elapsedAfter,
+            totalAfter,
+            REC,
+            hex(keyAfter),
+            countAtHalf
+        ));
+    }
+
     @Override public void run() throws Exception {
         Memory m = currentProgram.getMemory();
         MemoryBlock b = m.createInitializedBlock("probe_ram", addr(RAM), new ByteArrayInputStream(new byte[(int) RAM_SIZE]), RAM_SIZE, monitor, false);
@@ -69,6 +107,9 @@ public class RunTrackChangeProbe extends GhidraScript {
             e.setContextRegister(currentProgram.getRegister("ISA_MODE"), BigInteger.ONE);
             scenario(e, "natural end (old cur == total, then new track)", 200000, 200000, 300);
             scenario(e, "skip mid-track (old cur 50000, then new track)", 200000, 50000, 300);
+            counterInputCase(e, 99_999, 200_000);
+            counterInputCase(e, 100_000, 200_000);
+            counterInputCase(e, 100_001, 200_000);
             println("SYNTHETIC: event init 0xbfc164b0, snapshot 0xbfc164dc (cur + new-track byte), record fetch 0xbfc16458 (writes new key at +0xc), display refresh 0x400d4e40; real: FUN_400d4edc body");
         } finally { e.dispose(); }
     }

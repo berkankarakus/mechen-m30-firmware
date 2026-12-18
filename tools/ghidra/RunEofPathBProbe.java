@@ -14,6 +14,8 @@ import java.util.List;
 public class RunEofPathBProbe extends GhidraScript {
     private static final long ENTRY = 0xbfc11504L, STOP = 0x700300L;
     private static final long RAM = 0x9fc14000L, RAM_SIZE = 0x8000L, STACK = RAM + RAM_SIZE - 0x100L;
+    private static final long RAM_GAP = 0x9fc15fecL;
+    private static final int RAM_GAP_SIZE = 0x14;
     private static final long STATUS = 0xbfc11cc4L, SWITCH = 0x60191368L;
     private static final long[] STUBS = {0x601910b0L, 0x600910e8L, 0x6011114cL};
     private static final long P1 = 0x9fc15f40L, P2 = 0x9fc15f80L, P3 = 0x9fc15fc0L;
@@ -27,6 +29,9 @@ public class RunEofPathBProbe extends GhidraScript {
 
     private void runCase(EmulatorHelper e, String name, int state, int status, long total, long last, long cur, int p3m4, int polls) throws Exception {
         e.writeMemory(addr(RAM), new byte[(int) RAM_SIZE]);
+        byte[] canary = new byte[RAM_GAP_SIZE];
+        for (int index = 0; index < canary.length; index++) canary[index] = (byte)(0xd0 + index);
+        e.writeMemory(addr(RAM_GAP), canary);
         w32(e, 0x9fc15ecc, P1); w32(e, 0x9fc15ed0, P2); w32(e, 0x9fc15ec8, P3);
         w32(e, 0x9fc15c88 + 0x14, total); w32(e, 0x9fc15d8c, 0);
         w8(e, P1, state); w8(e, P1 + 2, 0);
@@ -45,6 +50,11 @@ public class RunEofPathBProbe extends GhidraScript {
                 if (!e.step(monitor)) throw new Exception(String.format("%s stopped at %08x: %s", name, pc, e.getLastError()));
             }
             require(done, name + " no return");
+        }
+        require(java.util.Arrays.equals(canary, e.readMemory(addr(RAM_GAP), RAM_GAP_SIZE)),
+            name + " changed the candidate 20-byte RAM gap");
+        if (name.equals("stopped, last==total")) {
+            println("B-CANARY PASS natural-end-file-switch-path address=0x9fc15fec size=0x14 preserved=yes");
         }
         println(String.format("B-CASE %-40s calls=%s last-cur-after=%d", name, calls, r32(e, P2)));
     }

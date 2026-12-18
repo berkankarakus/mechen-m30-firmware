@@ -14,6 +14,8 @@ import java.util.List;
 public class RunEofPathAProbe extends GhidraScript {
     private static final long ENTRY = 0x40494e94L, STOP = 0x700300L;
     private static final long RAM = 0x9fc14000L, RAM_SIZE = 0x8000L, STACK = RAM + RAM_SIZE - 0x100L;
+    private static final long RAM_GAP = 0x9fc15fecL;
+    private static final int RAM_GAP_SIZE = 0x14;
     private static final long SNAP = 0xbfc164dcL, MSG = 0xbfc16408L;
     private static final long[] STUBS = {0x40194c00L, 0x40194d30L, 0x40494c8cL, 0x405151a0L, 0x40394eb4L};
     private Address addr(long x) { return currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(x); }
@@ -27,6 +29,9 @@ public class RunEofPathAProbe extends GhidraScript {
 
     private void runCase(EmulatorHelper e, String name, int mode, int type, long total, long elapsed, int idx, int count) throws Exception {
         e.writeMemory(addr(RAM), new byte[(int) RAM_SIZE]);
+        byte[] canary = new byte[RAM_GAP_SIZE];
+        for (int index = 0; index < canary.length; index++) canary[index] = (byte)(0xc0 + index);
+        e.writeMemory(addr(RAM_GAP), canary);
         w8(e, 0x9fc15719L, mode); w8(e, 0x9fc1571aL, type); w8(e, 0x9fc156ceL, 0);
         w32(e, 0x9fc1541cL, total); w32(e, 0x9fc15420L, elapsed);
         w32(e, 0x9fc15730L, 0); w32(e, 0x9fc15734L, total);
@@ -44,6 +49,11 @@ public class RunEofPathAProbe extends GhidraScript {
             if (!e.step(monitor)) throw new Exception(String.format("%s stopped at %08x: %s", name, pc, e.getLastError()));
         }
         require(done, name + " no return");
+        require(java.util.Arrays.equals(canary, e.readMemory(addr(RAM_GAP), RAM_GAP_SIZE)),
+            name + " changed the candidate 20-byte RAM gap");
+        if (name.equals("mode0 plain elapsed==total")) {
+            println("A-CANARY PASS natural-end-message-path address=0x9fc15fec size=0x14 preserved=yes");
+        }
         println(String.format("A-CASE %-34s msgs=%s calls=%s idx-after=%d", name, msgs, calls, r8(e, 0x9fc15738L)));
     }
 
