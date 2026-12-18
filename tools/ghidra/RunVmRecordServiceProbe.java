@@ -159,12 +159,12 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             mappedSelectors[mappedSelectorCount++] = selector;
 
             write(STAGING, region);
-            println(String.format("VM_MAP_READ a0=%08x a1=%08x a2=%x a3=%08x bytes=%s",
+            println(String.format("VM_MAP_READ a0=%08x a1=%08x a2=%x a3=%08x data=%s",
                 serviceArg0,
                 serviceArg1,
                 serviceArg2,
                 register("a3"),
-                java.util.HexFormat.of().formatHex(emulator.readMemory(address(STAGING), region.length))));
+                describeBytes(emulator.readMemory(address(STAGING), region.length))));
             returnFromService(0);
             return;
         }
@@ -366,6 +366,54 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             java.util.HexFormat.of().formatHex(actual)));
     }
 
+    private void runPrefixReadCase(
+        byte[] record,
+        int payloadLength,
+        int requestedLength,
+        boolean corruptTrailer
+    ) throws Exception {
+        byte[] payload = Arrays.copyOf(record, payloadLength);
+        byte[] expected = Arrays.copyOf(payload, requestedLength);
+        byte[] backingRecord = record.clone();
+        if (corruptTrailer) {
+            backingRecord[backingRecord.length - 1] ^= 1;
+        }
+
+        int memcpyCallsBefore = syntheticMemcpyCalls;
+        setBackingRegions(new int[] {SELECTOR}, new byte[][] {backingRecord});
+        write(DESTINATION, new byte[requestedLength]);
+        invoke(READ_ENTRY, DESTINATION, LOGICAL_ADDRESS, requestedLength);
+
+        byte[] actual = emulator.readMemory(address(DESTINATION), requestedLength);
+        require(serviceCalls == 1, "prefix VM_READ did not map exactly one backing region");
+
+        if (corruptTrailer) {
+            require(functionResult == 0xffffffffL,
+                "prefix VM_READ accepted a record with a corrupt trailer");
+            require((actual[0] & 0xff) == 0xff,
+                "bad prefix trailer did not mark destination byte 0xff");
+            require(debugCalls == 1,
+                "bad prefix trailer did not invoke the debug-print boundary once");
+        }
+        else {
+            require(functionResult == 0,
+                String.format("prefix VM_READ returned 0x%08x", functionResult));
+            require(Arrays.equals(actual, expected),
+                String.format("prefix VM_READ returned incorrect bytes for length 0x%x",
+                    requestedLength));
+            require(debugCalls == 0,
+                "valid prefix VM_READ unexpectedly invoked debug output");
+        }
+
+        println(String.format(
+            "VM_READ_PREFIX_%s PASS stored-payload=0x%x requested=0x%x memcpy-stub-intercepts=%d bytes=%s",
+            corruptTrailer ? "BAD_TRAILER" : "VALID",
+            payloadLength,
+            requestedLength,
+            syntheticMemcpyCalls - memcpyCallsBefore,
+            java.util.HexFormat.of().formatHex(actual)));
+    }
+
     private void runMultiSelectorReadCase() throws Exception {
         byte[] firstPayload = new byte[] {
             0x01, 0x12, 0x23, 0x34, 0x45, 0x56, 0x67, 0x78
@@ -509,7 +557,10 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             runOffsetReadCase(roundTripRecord, 3, 4);
             runOffsetReadCase(roundTripRecord, PAYLOAD_LENGTH - 2, 2);
             runMultiSelectorReadCase();
-            runWriteCase(0x200);
+            byte[] sectorRecord = runWriteCase(0x200);
+            runPrefixReadCase(sectorRecord, 0x200, 2, false);
+            runPrefixReadCase(sectorRecord, 0x200, 0xe, false);
+            runPrefixReadCase(sectorRecord, 0x200, 2, true);
             runWriteCase(0x3fc);
             runWriteCase(0x3fd);
             println(String.format(
