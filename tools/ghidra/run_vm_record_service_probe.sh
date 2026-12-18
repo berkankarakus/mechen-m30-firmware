@@ -41,6 +41,11 @@ grep -Fq 'VM_READ_MULTI_SELECTOR PASS' "$WORK/run.log" || { cat "$WORK/run.log" 
 grep -Fq 'VM_READ_PREFIX_VALID PASS stored-payload=0x200 requested=0x2' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep -Fq 'VM_READ_PREFIX_VALID PASS stored-payload=0x200 requested=0xe' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep -Fq 'VM_READ_PREFIX_BAD_TRAILER PASS stored-payload=0x200 requested=0x2' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'VM_WRITE_CHECKSUM PASS payload=0xe stored=0x12 address=0x000d0000' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'VM_READ_PREFIX_VALID PASS stored-payload=0xe requested=0xe selector=0xd' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'VM_WRITE_CHECKSUM PASS payload=0x200 stored=0x204 address=0x000d0000' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'VM_READ_PREFIX_VALID PASS stored-payload=0x200 requested=0xe selector=0xd' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
+grep -Fq 'VM_READ_PREFIX_VALID PASS stored-payload=0x200 requested=0x200 selector=0xd' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep -Fq 'VM_WRITE_CHECKSUM PASS payload=0x200 stored=0x204' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep -Fq 'VM_WRITE_CHECKSUM PASS payload=0x3fc stored=0x400' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }
 grep -Fq 'VM_WRITE_DIRECT PASS payload=0x3fd stored=0x3fd' "$WORK/run.log" || { cat "$WORK/run.log" >&2; exit 1; }

@@ -372,6 +372,16 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         int requestedLength,
         boolean corruptTrailer
     ) throws Exception {
+        runPrefixReadCase(record, payloadLength, requestedLength, corruptTrailer, LOGICAL_ADDRESS);
+    }
+
+    private void runPrefixReadCase(
+        byte[] record,
+        int payloadLength,
+        int requestedLength,
+        boolean corruptTrailer,
+        int logicalAddress
+    ) throws Exception {
         byte[] payload = Arrays.copyOf(record, payloadLength);
         byte[] expected = Arrays.copyOf(payload, requestedLength);
         byte[] backingRecord = record.clone();
@@ -380,9 +390,10 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         }
 
         int memcpyCallsBefore = syntheticMemcpyCalls;
-        setBackingRegions(new int[] {SELECTOR}, new byte[][] {backingRecord});
+        int selector = logicalAddress >>> 16;
+        setBackingRegions(new int[] {selector}, new byte[][] {backingRecord});
         write(DESTINATION, new byte[requestedLength]);
-        invoke(READ_ENTRY, DESTINATION, LOGICAL_ADDRESS, requestedLength);
+        invoke(READ_ENTRY, DESTINATION, logicalAddress, requestedLength);
 
         byte[] actual = emulator.readMemory(address(DESTINATION), requestedLength);
         require(serviceCalls == 1, "prefix VM_READ did not map exactly one backing region");
@@ -406,12 +417,13 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         }
 
         println(String.format(
-            "VM_READ_PREFIX_%s PASS stored-payload=0x%x requested=0x%x memcpy-stub-intercepts=%d bytes=%s",
+            "VM_READ_PREFIX_%s PASS stored-payload=0x%x requested=0x%x selector=0x%x memcpy-stub-intercepts=%d bytes=%s",
             corruptTrailer ? "BAD_TRAILER" : "VALID",
             payloadLength,
             requestedLength,
+            selector,
             syntheticMemcpyCalls - memcpyCallsBefore,
-            java.util.HexFormat.of().formatHex(actual)));
+            describeBytes(actual)));
     }
 
     private void runMultiSelectorReadCase() throws Exception {
@@ -458,6 +470,10 @@ public class RunVmRecordServiceProbe extends GhidraScript {
     }
 
     private byte[] runWriteCase(int payloadLength) throws Exception {
+        return runWriteCase(payloadLength, LOGICAL_ADDRESS);
+    }
+
+    private byte[] runWriteCase(int payloadLength, int logicalAddress) throws Exception {
         byte[] payload = new byte[payloadLength];
         for (int index = 0; index < payload.length; index++) {
             payload[index] = (byte)(index * 37 + 0x12);
@@ -466,11 +482,11 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         byte[] expectedRecord = payloadLength <= 0x3fc
             ? checksumRecord(payload)
             : payload;
-        expectedWriteAddress = LOGICAL_ADDRESS;
+        expectedWriteAddress = logicalAddress;
         expectedWriteLength = expectedRecord.length;
         write(SOURCE, payload);
         setBackingRegions(new int[0], new byte[0][]);
-        invoke(WRITE_ENTRY, SOURCE, LOGICAL_ADDRESS, payload.length);
+        invoke(WRITE_ENTRY, SOURCE, logicalAddress, payload.length);
 
         require(capturedWrite != null, "VM_WRITE backing operation was not observed");
         require(functionResult == 0,
@@ -483,9 +499,10 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         require(debugCalls == 0, "VM_WRITE unexpectedly invoked debug output");
         if (payloadLength <= 0x3fc) {
             println(String.format(
-                "VM_WRITE_CHECKSUM PASS payload=0x%x stored=0x%x trailer=%02x,%02x,%02x,%02x",
+                "VM_WRITE_CHECKSUM PASS payload=0x%x stored=0x%x address=0x%08x trailer=%02x,%02x,%02x,%02x",
                 payload.length,
                 capturedWrite.length,
+                logicalAddress,
                 capturedWrite[payload.length] & 0xff,
                 capturedWrite[payload.length + 1] & 0xff,
                 capturedWrite[payload.length + 2] & 0xff,
@@ -493,9 +510,10 @@ public class RunVmRecordServiceProbe extends GhidraScript {
         }
         else {
             println(String.format(
-                "VM_WRITE_DIRECT PASS payload=0x%x stored=0x%x",
+                "VM_WRITE_DIRECT PASS payload=0x%x stored=0x%x address=0x%08x",
                 payload.length,
-                capturedWrite.length));
+                capturedWrite.length,
+                logicalAddress));
         }
 
         return capturedWrite.clone();
@@ -561,6 +579,15 @@ public class RunVmRecordServiceProbe extends GhidraScript {
             runPrefixReadCase(sectorRecord, 0x200, 2, false);
             runPrefixReadCase(sectorRecord, 0x200, 0xe, false);
             runPrefixReadCase(sectorRecord, 0x200, 2, true);
+
+            int playlistRecordAddress = 0xd0000;
+            byte[] configRecord = runWriteCase(0xe, playlistRecordAddress);
+            runPrefixReadCase(configRecord, 0xe, 0xe, false, playlistRecordAddress);
+
+            byte[] playlistRecord = runWriteCase(0x200, playlistRecordAddress);
+            runPrefixReadCase(playlistRecord, 0x200, 0xe, false, playlistRecordAddress);
+            runPrefixReadCase(playlistRecord, 0x200, 0x200, false, playlistRecordAddress);
+
             runWriteCase(0x3fc);
             runWriteCase(0x3fd);
             println(String.format(
